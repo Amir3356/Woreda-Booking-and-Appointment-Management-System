@@ -8,6 +8,7 @@ import { subscribe } from "@/api/realtime";
 import { AdminLayout, OfficerLayout, CitizenLayout } from "@/layout";
 
 // Public pages
+import LandingPage from "@/pages/LandingPage";
 import AuthPage from "@/pages/AuthPage";
 import RegisterPage from "@/pages/RegisterPage";
 import AboutPage from "@/pages/AboutPage";
@@ -168,8 +169,9 @@ export default function App() {
   return (
     <Routes>
       {/* Public Pages */}
-      <Route path="/" element={<AuthPage />} />
+      <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<AuthPage />} />
+      <Route path="/signup" element={<AuthPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/about" element={<AboutPage />} />
       <Route path="/services" element={<ServicesPage />} />

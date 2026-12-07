@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { useRouter } from "@/hooks";
+import { useRouter, usePathname } from "@/hooks";
+import Link from "@/components/ui/Link";
 import { useStore } from "@/context";
 import { EthiopianFlag } from "@/components/ui";
 import { http } from "@/api/httpClient";
@@ -15,6 +16,7 @@ import {
   ShieldCheck,
   AlertCircle,
   CircleCheck,
+  ArrowLeft,
 } from "lucide-react";
 
 // Server role code (or its label) -> client role, and the portal each role lands on.
@@ -42,7 +44,9 @@ export default function AuthPage() {
   const router = useRouter();
   const { setCurrentUser } = useStore();
 
-  const [mode, setMode] = useState("signin"); // "signin" | "signup"
+  // The URL decides the form: /signup shows Sign Up, /login (and anything else) shows Sign In.
+  const pathname = usePathname();
+  const mode = pathname === "/signup" ? "signup" : "signin";
 
   // Sign In Form State: staff use their email, citizens their phone number
   const [signInIdentifier, setSignInIdentifier] = useState("");
@@ -182,7 +186,7 @@ export default function AuthPage() {
 
   const isSignIn = mode === "signin";
   const switchMode = (next) => {
-    setMode(next);
+    router.replace(next === "signup" ? "/signup" : "/login");
     setError("");
   };
 
@@ -217,6 +221,10 @@ export default function AuthPage() {
 
   return (
     <div className="auth-page">
+      <Link href="/" className="auth-back-home">
+        <ArrowLeft aria-hidden="true" />
+        Back to home
+      </Link>
       <div className="auth-card">
         {/* Brand panel */}
         <section className="auth-brand" aria-label="WoredaCare">

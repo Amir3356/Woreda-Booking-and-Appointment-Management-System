@@ -563,3 +563,41 @@
     grid-column: 1 / -1;
   }
 }
+
+/* ---- Back to the landing page ------------------------------------------ */
+
+.auth-page {
+  position: relative;
+}
+
+.auth-back-home {
+  position: absolute;
+  top: 1.25rem;
+  left: 1.5rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.8rem;
+  border-radius: 9px;
+  color: var(--auth-ink-soft);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: color 150ms ease, background-color 150ms ease;
+}
+
+.auth-back-home:hover {
+  color: var(--auth-ink);
+  background-color: rgba(23, 58, 43, 0.06);
+}
+
+.auth-back-home svg {
+  width: 16px;
+  height: 16px;
+}
+
+@media (max-width: 860px) {
+  .auth-page {
+    padding-top: 4rem;
+  }
+}
