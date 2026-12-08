@@ -5,7 +5,7 @@ department review those requests and serve citizens through a live desk queue, a
 woreda administration control over departments, services, schedules, staff and an audit trail.
 
 This document describes the system's **functional** and **non-functional requirements**, the
-business rules it enforces, and the known gaps between the specification and the current build.
+business rules it enforces, and how to get started.
 
 ---
 
@@ -17,8 +17,7 @@ business rules it enforces, and the known gaps between the specification and the
 4. [Functional requirements](#4-functional-requirements)
 5. [Non-functional requirements](#5-non-functional-requirements)
 6. [Business rules](#6-business-rules)
-7. [Known gaps](#7-known-gaps)
-8. [Getting started](#8-getting-started)
+7. [Getting started](#7-getting-started)
 
 ---
 
@@ -198,7 +197,7 @@ Requirement IDs are stable so they can be referenced from tests and change reque
 | FR-ADM-02 | **Citizen Management:** browse and search registered citizens with location filters (cursor-based pages). |
 | FR-ADM-03 | **Department Management:** create, edit, activate/deactivate and delete departments (unique code, room, contact email). |
 | FR-ADM-04 | **Service Management:** create, edit, activate/deactivate and delete services (code, department, duration, daily quota, fee, processing time, required documents). |
-| FR-ADM-05 | **System settings:** woreda name, region, hotline, reception email, maximum parallel bookings per time slot and cancellation cutoff (hours), plus stored options listed in [Known gaps](#7-known-gaps). |
+| FR-ADM-05 | **System settings:** woreda name, region, hotline, reception email, maximum parallel bookings per time slot and cancellation cutoff (hours). |
 | FR-ADM-06 | **Reports:** appointment outcome summary for Today, This Week or This Month (optionally per department), a geographical breakdown, and a CSV export of the appointment registry. |
 
 ### 4.9 Schedule Management (administrator only)
@@ -322,25 +321,7 @@ Requirement IDs are stable so they can be referenced from tests and change reque
 
 ---
 
-## 7. Known gaps
-
-Items from the specification that the current build does not yet meet, so they are not mistaken
-for working features:
-
-| Area | Gap |
-|---|---|
-| Schedules | Only **one working schedule** for the whole woreda can exist; the specification asks for separate operating hours per department. |
-| Schedules | The specification gives Department Heads **read-only** access to their department's schedule; currently Schedule Management is visible to the administrator only. |
-| Schedules | The specification lists separate "Appointment Availability" and "Daily Appointment Capacity" pages; capacity is currently set inside Operating Hours. |
-| Schedules | The specification asks for a **monthly and weekly calendar view** of open and closed days; the API provides the data (`GET /schedules/calendar`) but no page shows it yet. |
-| Settings | **Auto-approve bookings** and **advance booking days** are stored but not yet enforced. |
-| Security | The CSV export quotes fields correctly but does not neutralize spreadsheet formulas (a value starting with `=`, `+`, `-` or `@`). |
-| Navigation | Some pages exist without a sidebar entry: admin Appointments, Reports and Settings; officer Verify and Reports; citizen Profile and Notifications. |
-| Navigation | The API lets officers read the citizen directory for their department, but the officer link to it leads to an administrator-only page. |
-
----
-
-## 8. Getting started
+## 7. Getting started
 
 ### Prerequisites
 
