@@ -68,7 +68,8 @@ export function createApp(deps = {}) {
     events,
   });
   const auditService = createAuditService({ logger, events });
-  const appointmentService = createAppointmentService({ events, audit: auditService });
+  // Approve / reject decisions are emailed to the citizen.
+  const appointmentService = createAppointmentService({ events, audit: auditService, mail: mailService, logger, appUrl: config.appUrl });
 
   // Controllers
   const controllers = {

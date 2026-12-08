@@ -101,7 +101,7 @@ export default function CitizenQueuePage() {
     setCancellingId(aptId);
     try {
       await appointmentApi.cancel(aptId);
-      toast.success("Appointment has been cancelled.");
+      toast.success("Appointment has been cancelled. The department has been informed by email.");
     } catch (err) {
       toast.error(
         err?.status === 409

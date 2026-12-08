@@ -10,9 +10,11 @@ import { nowMinutes, today } from "../utils/date.js";
 import { pagination } from "../utils/pagination.js";
 import { scheduleIssue, slotMinutes } from "../utils/slots.js";
 import { referenceNumber, stageIndex } from "../models/appointment.model.js";
+import { toJSON as userJSON } from "../models/user.model.js";
 import * as appointments from "../repositories/appointment.repository.js";
 import * as publicServices from "../repositories/publicService.repository.js";
 import * as users from "../repositories/user.repository.js";
+import * as departments from "../repositories/department.repository.js";
 import * as settings from "../repositories/settings.repository.js";
 import { closedIssue, effectiveDay } from "./dayRules.js";
 
@@ -73,7 +75,86 @@ function minutesUntil(date, timeSlot) {
 }
 
 /** audit: { record(caller, action, appointment, opts) }, events: { publish(type, id, data) } */
-export function createAppointmentService({ events, audit }) {
+/** "2026-12-15" -> "Tuesday, 15 December 2026" (the date as stored, no time-zone shift). */
+function longDate(ymd) {
+  const [y, m, d] = String(ymd).split("-").map(Number);
+  if (!y || !m || !d) return String(ymd);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-GB", {
+    weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
+  });
+}
+
+/**
+ * mail: the mail service (services/mail.service.js); without it no decision emails are sent.
+ * appUrl: the web app's address, for the "track your appointment" link in those emails.
+ */
+export function createAppointmentService({ events, audit, mail = null, logger = null, appUrl = "http://localhost:3000" }) {
+  const appBase = String(appUrl).replace(/\/+$/, "");
+
+  /**
+   * A citizen (or the administrator) cancelled: emails the department's officers who handle the
+   * service (all the department's officers when none is assigned to it), so the slot can be reused.
+   * Runs after the response, like notifyDecision.
+   */
+  function notifyCancellation(a, { cancelledBy, previousStatus }) {
+    if (!mail?.sendAppointmentCancelled) return Promise.resolve();
+    return (async () => {
+      const officers = (await users.findActiveOfficers(a.departmentId)).map(userJSON);
+      const handling = officers.filter((o) => (o.serviceIds || []).includes(a.serviceId));
+      const recipients = handling.length ? handling : officers;
+      if (!recipients.length) return;
+      const details = {
+        citizenName: a.citizenName,
+        citizenEmail: a.citizenEmail || "",
+        referenceNumber: a.referenceNumber,
+        serviceName: a.serviceName,
+        departmentName: a.departmentName,
+        date: longDate(a.date),
+        timeSlot: a.timeSlot,
+        previousStatus,
+        cancelledBy,
+        dashboardLink: `${appBase}/officer/appointments`,
+      };
+      // One email per officer: staff addresses are not shown to each other.
+      const results = await Promise.allSettled(
+        recipients.map((o) => mail.sendAppointmentCancelled({ to: o.email, fullName: o.fullName, ...details })),
+      );
+      const failed = results.filter((r) => r.status === "rejected").length;
+      if (failed) logger?.error({ appointmentId: a.id, failed }, "cancellation email failed for some officers");
+    })().catch((err) => {
+      logger?.error({ err: err.message, appointmentId: a.id }, "cancellation email failed");
+    });
+  }
+
+  /**
+   * Emails the citizen the department's decision (approved or rejected). Runs after the response:
+   * a slow or failing mail server never blocks or undoes the decision; failures are logged.
+   */
+  function notifyDecision(a) {
+    if (!mail?.sendAppointmentDecision) return Promise.resolve();
+    return (async () => {
+      const to = a.citizenEmail || (await users.findById(a.citizenId))?.email;
+      if (!to) return;
+      const department = await departments.findById(a.departmentId).catch(() => null);
+      await mail.sendAppointmentDecision({
+        to,
+        fullName: a.citizenName,
+        approved: a.status === "APPROVED",
+        referenceNumber: a.referenceNumber,
+        serviceName: a.serviceName,
+        departmentName: a.departmentName,
+        location: department?.buildingRoom || "",
+        date: longDate(a.date),
+        timeSlot: a.timeSlot,
+        officerNotes: a.officerNotes,
+        rejectionReason: a.rejectionReason,
+        trackLink: `${appBase}/track?ref=${encodeURIComponent(a.referenceNumber)}`,
+      });
+    })().catch((err) => {
+      logger?.error({ err: err.message, appointmentId: a.id }, "appointment decision email failed");
+    });
+  }
+
   async function getOfficerAssignedServices(caller) {
     if (caller.role !== "OFFICER") return null;
     let serviceIds = caller.serviceIds;
@@ -216,6 +297,7 @@ export function createAppointmentService({ events, audit }) {
         reason: u.status === "REJECTED" ? u.rejectionReason : u.officerNotes,
       });
       events.publish(`appointment.${u.status.toLowerCase()}`, id, a);
+      notifyDecision(a); // not awaited: the officer gets the answer at once
       return a;
     },
 
@@ -275,8 +357,13 @@ export function createAppointmentService({ events, audit }) {
             : "only pending or approved appointments can be cancelled",
         );
       }
-      await audit.record(caller, "CANCELLED", await appointments.findById(id), { fromStatus: prev.status });
+      const cancelled = await appointments.findById(id);
+      await audit.record(caller, "CANCELLED", cancelled, { fromStatus: prev.status });
       events.publish("appointment.cancelled", id, null);
+      // The department learns of cancellations it did not make itself (not awaited).
+      if (caller.role !== "OFFICER") {
+        notifyCancellation(cancelled, { cancelledBy: isCitizen ? "citizen" : "administrator", previousStatus: prev.status });
+      }
       return { id, status: "CANCELLED" };
     },
 

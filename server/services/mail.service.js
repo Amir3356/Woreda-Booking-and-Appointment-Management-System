@@ -87,6 +87,106 @@ export function createMailService({ smtp, logger, isProduction = false }) {
       });
     },
 
+    /** The department approved or rejected a booking: tells the citizen, with the details and next step. */
+    sendAppointmentDecision({
+      to, fullName, approved, referenceNumber, serviceName, departmentName, location, date, timeSlot,
+      officerNotes, rejectionReason, trackLink,
+    }) {
+      const greeting = fullName ? `Hello ${fullName},` : "Hello,";
+      const rows = [
+        ["Reference", referenceNumber],
+        ["Service", serviceName],
+        ["Department", departmentName],
+        ["Location", location],
+        ["Date", date],
+        ["Time", timeSlot],
+      ].filter(([, v]) => v);
+      const note = approved ? officerNotes : rejectionReason;
+      const noteLabel = approved ? "Note from the department" : "Reason";
+      const headline = approved ? "Your appointment is approved" : "Your appointment was not approved";
+      const lead = approved
+        ? "Good news: the department has approved your appointment."
+        : "We are sorry: the department could not approve your appointment.";
+      const next = approved
+        ? "Please arrive 10 minutes early and bring your ID and the required documents. Show your reference number or appointment slip at the reception."
+        : "You can book a new appointment at another time on WoredaCare. If anything is unclear, contact the department.";
+      const accent = approved ? "#1f7a50" : "#b42318";
+      return send({
+        to,
+        subject: approved
+          ? `Appointment approved: ${serviceName} on ${date} (${referenceNumber})`
+          : `Appointment not approved: ${serviceName} (${referenceNumber})`,
+        text: [
+          greeting,
+          "",
+          lead,
+          "",
+          ...rows.map(([k, v]) => `${k}: ${v}`),
+          ...(note ? ["", `${noteLabel}: ${note}`] : []),
+          "",
+          next,
+          "",
+          `Track your appointment: ${trackLink}`,
+        ].join("\n"),
+        html: `<div style="font-family:Arial,sans-serif;color:#16201b;max-width:560px">
+  <h2 style="margin:0 0 12px;color:${accent};font-size:20px">${html(headline)}</h2>
+  <p>${html(greeting)}</p>
+  <p>${html(lead)}</p>
+  <table style="border-collapse:collapse;margin:16px 0;width:100%;font-size:14px">
+    ${rows.map(([k, v]) => `<tr><td style="padding:6px 12px 6px 0;color:#4a554f;white-space:nowrap">${html(k)}</td><td style="padding:6px 0;font-weight:700">${html(v)}</td></tr>`).join("\n    ")}
+  </table>
+  ${note ? `<p style="background:#f4f6f5;border-left:4px solid ${accent};padding:10px 14px;margin:16px 0"><strong>${html(noteLabel)}:</strong> ${html(note)}</p>` : ""}
+  <p>${html(next)}</p>
+  <p style="margin:24px 0">
+    <a href="${html(trackLink)}" style="background:${accent};color:#ffffff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:700">Track my appointment</a>
+  </p>
+  <p style="font-size:12px;color:#4a554f">This is an automatic message from WoredaCare. Please do not reply to it.</p>
+</div>`,
+      });
+    },
+
+    /** A citizen (or the administrator) cancelled an appointment: tells the department's officers. */
+    sendAppointmentCancelled({
+      to, fullName, citizenName, citizenEmail, referenceNumber, serviceName, departmentName, date, timeSlot,
+      previousStatus, cancelledBy, dashboardLink,
+    }) {
+      const greeting = fullName ? `Hello ${fullName},` : "Hello,";
+      const lead = cancelledBy === "citizen"
+        ? `${citizenName} has cancelled their appointment.`
+        : `The Woreda administrator has cancelled ${citizenName}'s appointment.`;
+      const rows = [
+        ["Reference", referenceNumber],
+        ["Citizen", citizenName],
+        ["Citizen email", citizenEmail],
+        ["Service", serviceName],
+        ["Department", departmentName],
+        ["Date", date],
+        ["Time", timeSlot],
+        ["Status before", previousStatus === "APPROVED" ? "Approved" : previousStatus === "PENDING" ? "Pending review" : previousStatus],
+      ].filter(([, v]) => v);
+      const next = previousStatus === "APPROVED"
+        ? "The time slot is free again and can be booked by another citizen. No action is needed."
+        : "It no longer needs your review. No action is needed.";
+      return send({
+        to,
+        subject: `Appointment cancelled: ${citizenName}, ${serviceName} on ${date} (${referenceNumber})`,
+        text: [greeting, "", lead, "", ...rows.map(([k, v]) => `${k}: ${v}`), "", next, "", `Open your appointments: ${dashboardLink}`].join("\n"),
+        html: `<div style="font-family:Arial,sans-serif;color:#16201b;max-width:560px">
+  <h2 style="margin:0 0 12px;color:#b54708;font-size:20px">Appointment cancelled</h2>
+  <p>${html(greeting)}</p>
+  <p>${html(lead)}</p>
+  <table style="border-collapse:collapse;margin:16px 0;width:100%;font-size:14px">
+    ${rows.map(([k, v]) => `<tr><td style="padding:6px 12px 6px 0;color:#4a554f;white-space:nowrap">${html(k)}</td><td style="padding:6px 0;font-weight:700">${html(v)}</td></tr>`).join("\n    ")}
+  </table>
+  <p>${html(next)}</p>
+  <p style="margin:24px 0">
+    <a href="${html(dashboardLink)}" style="background:#1f7a50;color:#ffffff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:700">Open my appointments</a>
+  </p>
+  <p style="font-size:12px;color:#4a554f">This is an automatic message from WoredaCare. Please do not reply to it.</p>
+</div>`,
+      });
+    },
+
     /** Forgot password: a one-time link to choose a new password. */
     sendPasswordReset({ to, fullName, link, expiresInMinutes }) {
       const greeting = fullName ? `Hello ${fullName},` : "Hello,";

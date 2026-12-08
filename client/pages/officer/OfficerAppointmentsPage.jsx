@@ -168,7 +168,7 @@ export default function OfficerAppointmentsPage() {
     const ok = await updateAppointmentStatus(apt.id, "APPROVED");
     setBusyId(null);
     if (ok) {
-      toast.success(`Appointment approved for ${apt.citizenName}.`, { duration: 5000 });
+      toast.success(`Appointment approved for ${apt.citizenName}. They will get an email with the details.`, { duration: 5000 });
     } else {
       const err = useStore.getState().appointmentError;
       toast.error(err?.message || "Failed to approve appointment.", { duration: 5000 });
@@ -193,7 +193,7 @@ export default function OfficerAppointmentsPage() {
     const ok = await updateAppointmentStatus(rejectTarget.id, "REJECTED", "", reason);
     setBusyId(null);
     if (ok) {
-      toast.success(`Appointment rejected for ${rejectTarget.citizenName}.`, { duration: 5000 });
+      toast.success(`Appointment rejected for ${rejectTarget.citizenName}. They will get an email with the reason.`, { duration: 5000 });
       setRejectTarget(null);
       setRejectReason("");
     } else {

@@ -69,7 +69,11 @@ const stubMail = {
   sendVerificationCode: async ({ to, code }) => { sentCodes.set(to, code); },
   sendStaffInvitation: async ({ to, link }) => { sentInvites.set(to, link); },
   sendPasswordReset: async ({ to, link }) => { sentResets.set(to, link); },
+  sendAppointmentDecision: async (m) => { sentDecisions.push(m); },
+  sendAppointmentCancelled: async (m) => { sentCancellations.push(m); },
 };
+const sentCancellations = []; // cancellation emails to department officers
+const sentDecisions = []; // approve / reject emails to citizens
 const sentResets = new Map(); // email -> password reset link
 const sentInvites = new Map(); // staff email -> invitation link
 
@@ -750,4 +754,57 @@ test("forgot password: an active department officer can reset and lands back as 
   const login = await api("POST", "/auth/login", { body: { email, password: "Officer#789" } });
   assert.equal(login.status, 200);
   ctx.officer = login.token; // the old officer session ended with the reset
+});
+
+test("approve / reject: the citizen is emailed the decision with the details", { skip }, async () => {
+  const waitFor = async (pred) => { for (let i = 0; i < 50 && !pred(); i++) await new Promise((r) => setTimeout(r, 20)); return pred(); };
+  const book = async (days, slot) => {
+    const r = await api("POST", "/appointments", { token: ctx.citizen, body: { serviceId: ctx.serviceId, date: futureDate(days), timeSlot: slot } });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    return r.json.data;
+  };
+  const a = await book(5, "09:00 AM");
+  const approved = await api("PATCH", `/appointments/${a.id}/status`, { token: ctx.officer, body: { status: "APPROVED", officerNotes: "Bring the original Kebele ID." } });
+  assert.equal(approved.status, 200, JSON.stringify(approved.json));
+  assert.match(approved.json.message, /notified by email/);
+  assert.ok(await waitFor(() => sentDecisions.some((m) => m.referenceNumber === a.referenceNumber)), "approval email sent");
+  const yes = sentDecisions.find((m) => m.referenceNumber === a.referenceNumber);
+  assert.equal(yes.to, "regression-citizen@test.local");
+  assert.equal(yes.approved, true);
+  assert.equal(yes.serviceName, "Regression Certificate");
+  assert.equal(yes.location, "Block R, Room 1");
+  assert.equal(yes.officerNotes, "Bring the original Kebele ID.");
+  assert.match(yes.trackLink, new RegExp(`/track\\?ref=${a.referenceNumber}$`));
+
+  const b = await book(6, "09:30 AM");
+  const rejected = await api("PATCH", `/appointments/${b.id}/status`, { token: ctx.officer, body: { status: "REJECTED", rejectionReason: "Required documents are missing." } });
+  assert.equal(rejected.status, 200, JSON.stringify(rejected.json));
+  assert.ok(await waitFor(() => sentDecisions.some((m) => m.referenceNumber === b.referenceNumber)), "rejection email sent");
+  const no = sentDecisions.find((m) => m.referenceNumber === b.referenceNumber);
+  assert.equal(no.approved, false);
+  assert.equal(no.rejectionReason, "Required documents are missing.");
+});
+
+test("a citizen's cancellation is emailed to the department's officers for that service", { skip }, async () => {
+  const waitFor = async (pred) => { for (let i = 0; i < 50 && !pred(); i++) await new Promise((r) => setTimeout(r, 20)); return pred(); };
+  const r = await api("POST", "/appointments", { token: ctx.citizen, body: { serviceId: ctx.serviceId, date: futureDate(8), timeSlot: "11:00 AM" } });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  const a = r.json.data;
+  const cancelled = await api("POST", `/appointments/${a.id}/cancel`, { token: ctx.citizen });
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.json));
+  assert.ok(await waitFor(() => sentCancellations.some((m) => m.referenceNumber === a.referenceNumber)), "officers emailed");
+  const mails = sentCancellations.filter((m) => m.referenceNumber === a.referenceNumber);
+  const to = mails.map((m) => m.to);
+  assert.ok(to.includes("regression-officer@test.local"), `officer emailed: ${to}`);
+  assert.equal(new Set(to).size, to.length, "one email per officer");
+  assert.ok(!to.includes("pending-reset@test.local"), "officers who never activated get nothing");
+  assert.equal(mails[0].cancelledBy, "citizen");
+  assert.equal(mails[0].citizenName, "Regression Citizen");
+  assert.equal(mails[0].previousStatus, "PENDING");
+
+  // An officer's own cancellation is not emailed back to the department.
+  const b = await api("POST", "/appointments", { token: ctx.citizen, body: { serviceId: ctx.serviceId, date: futureDate(9), timeSlot: "11:00 AM" } });
+  assert.equal((await api("POST", `/appointments/${b.json.data.id}/cancel`, { token: ctx.officer })).status, 200);
+  await new Promise((res) => setTimeout(res, 200));
+  assert.ok(!sentCancellations.some((m) => m.referenceNumber === b.json.data.referenceNumber));
 });

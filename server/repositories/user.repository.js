@@ -11,6 +11,18 @@ const SELECT_WITH_DEPARTMENT = `
   SELECT u.*, d.name AS department_name
   FROM users u LEFT JOIN departments d ON d.id = u.department_id`;
 
+/** Active, activated (password set) officers of a department, with their email, for notifications. */
+export async function findActiveOfficers(departmentId) {
+  const list = await rows(
+    `${SELECT_WITH_DEPARTMENT}
+     WHERE u.role = 'OFFICER' AND u.department_id = $1 AND u.is_active
+       AND u.password_hash IS NOT NULL AND COALESCE(u.email, '') <> ''
+     ORDER BY u.created_at`,
+    [departmentId],
+  );
+  return list.map(fromRow);
+}
+
 /** Emails compare case-insensitively. */
 export async function existsByEmail(email) {
   return Boolean(await one("SELECT 1 FROM users WHERE LOWER(email) = LOWER($1)", [email]));

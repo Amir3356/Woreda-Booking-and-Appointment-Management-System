@@ -18,7 +18,8 @@ export function createAppointmentController(appointmentService) {
     },
     async review(req, res) {
       const a = await appointmentService.review(req.caller, req.params.id, req.body);
-      ok(res, 200, `Appointment status updated to ${a.status}.`, a);
+      const decision = a.status === "APPROVED" ? "approved" : a.status === "REJECTED" ? "rejected" : a.status;
+      ok(res, 200, `Appointment ${decision}. The citizen is notified by email.`, a);
     },
     async reschedule(req, res) {
       ok(res, 200, "Appointment rescheduled.", await appointmentService.reschedule(req.caller, req.params.id, req.body));
