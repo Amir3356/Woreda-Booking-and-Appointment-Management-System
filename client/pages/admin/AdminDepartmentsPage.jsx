@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
 import { useStore } from "@/context";
 import { departmentApi } from "@/api";
-import { DataTable, EthiopianFlag } from "@/components/ui";
+import { DataTable } from "@/components/ui";
 import { subscribe } from "@/api/realtime";
 import { describeError } from "@/utils";
 import {
@@ -16,7 +16,10 @@ import {
   RotateCcw,
   ChevronLeft,
   ChevronRight,
+  Mail,
 } from "lucide-react";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export default function AdminDepartmentsPage() {
   const {
@@ -154,32 +157,10 @@ export default function AdminDepartmentsPage() {
     code: "",
     description: "",
     buildingRoom: "",
-    contactPhone: "+2519",
+    contactEmail: "",
     serviceId: "",
     serviceIds: [],
   });
-
-  const handlePhoneChange = (val) => {
-    if (!val || val.length < 5) {
-      setForm((prev) => ({ ...prev, contactPhone: "+2519" }));
-      return;
-    }
-    let cleaned = val;
-    if (!cleaned.startsWith("+2519")) {
-      const digits = cleaned.replace(/[^\d]/g, "");
-      if (digits.startsWith("2519")) {
-        cleaned = "+" + digits;
-      } else if (digits.startsWith("09")) {
-        cleaned = "+2519" + digits.slice(2);
-      } else if (digits.startsWith("9")) {
-        cleaned = "+2519" + digits.slice(1);
-      } else {
-        cleaned = "+2519" + digits;
-      }
-    }
-    const suffix = cleaned.slice(5).replace(/[^\d]/g, "").slice(0, 8);
-    setForm((prev) => ({ ...prev, contactPhone: `+2519${suffix}` }));
-  };
 
   const handleOpenAdd = () => {
     loadServices().catch(() => {});
@@ -190,7 +171,7 @@ export default function AdminDepartmentsPage() {
       code: "",
       description: "",
       buildingRoom: "",
-      contactPhone: "+2519",
+      contactEmail: "",
       serviceId: "",
       serviceIds: [],
     });
@@ -203,17 +184,12 @@ export default function AdminDepartmentsPage() {
     setIsCustomName(true);
     const deptServices = (services || []).filter((s) => s.departmentId === dept.id);
     const deptServiceIds = deptServices.map((s) => s.id);
-    let phoneVal = dept.contactPhone || "+2519";
-    if (!phoneVal.startsWith("+2519")) {
-      const digits = phoneVal.replace(/[^\d]/g, "").slice(-8);
-      phoneVal = digits ? `+2519${digits}` : "+2519";
-    }
     setForm({
       name: dept.name,
       code: dept.code,
       description: dept.description,
       buildingRoom: dept.buildingRoom,
-      contactPhone: phoneVal,
+      contactEmail: dept.contactEmail || "",
       serviceId: deptServiceIds[0] || "",
       serviceIds: deptServiceIds,
     });
@@ -311,14 +287,14 @@ export default function AdminDepartmentsPage() {
       ),
     },
     {
-      id: "phone",
-      accessorFn: (d) => d.contactPhone || "",
-      header: "Contact Phone",
+      id: "email",
+      accessorFn: (d) => d.contactEmail || "",
+      header: "Contact Email",
       meta: { className: "text-slate-600" },
       cell: ({ row }) => (
-        <div className="flex items-center gap-1.5 text-xs font-mono">
-          <EthiopianFlag className="w-3.5 h-2.5 shrink-0 shadow-2xs" />
-          <span>{row.original.contactPhone || "N/A"}</span>
+        <div className="flex items-center gap-1.5 text-xs min-w-0">
+          <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <span className="truncate" title={row.original.contactEmail || ""}>{row.original.contactEmail || "Not set"}</span>
         </div>
       ),
     },
@@ -380,6 +356,11 @@ export default function AdminDepartmentsPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!form.name.trim() || saving) return;
+    const contactEmail = (form.contactEmail || "").trim().toLowerCase();
+    if (!EMAIL_RE.test(contactEmail)) {
+      toast.error("Enter a valid contact email for the department, e.g. registry@woreda.gov.et.", { duration: 5000 });
+      return;
+    }
 
     const selectedServiceIds = Array.from(
       new Set([
@@ -420,7 +401,7 @@ export default function AdminDepartmentsPage() {
       code: deptCode,
       description: form.description || existingDept?.description || "",
       buildingRoom: form.buildingRoom?.trim() || existingDept?.buildingRoom || "",
-      contactPhone: form.contactPhone?.trim() || existingDept?.contactPhone || "",
+      contactEmail,
       serviceIds: selectedServiceIds,
     };
 
@@ -679,7 +660,7 @@ export default function AdminDepartmentsPage() {
                             name: "",
                             code: "",
                             buildingRoom: "",
-                            contactPhone: "+2519",
+                            contactEmail: "",
                             serviceId: "",
                             serviceIds: [],
                           }));
@@ -689,18 +670,13 @@ export default function AdminDepartmentsPage() {
                             ? (services || []).filter((s) => s.departmentId === matched.id).map((s) => s.id)
                             : [];
                           setForm((prev) => {
-                            let phoneVal = matched?.contactPhone || prev.contactPhone || "+2519";
-                            if (!phoneVal.startsWith("+2519")) {
-                              const digits = phoneVal.replace(/[^\d]/g, "").slice(-8);
-                              phoneVal = digits ? `+2519${digits}` : "+2519";
-                            }
                             return {
                               ...prev,
                               name: val,
                               code: matched?.code || generateUniqueDeptCode(val, editingDept?.id),
                               description: matched?.description || prev.description || "",
                               buildingRoom: matched?.buildingRoom || prev.buildingRoom || "Building A, Room 101",
-                              contactPhone: phoneVal,
+                              contactEmail: matched?.contactEmail || prev.contactEmail || "",
                               serviceId: "",
                               serviceIds: matchedServices,
                             };
@@ -740,7 +716,7 @@ export default function AdminDepartmentsPage() {
                               code: matched ? matched.code : editingDept ? prev.code : generateUniqueDeptCode(newName, editingDept?.id),
                               ...(matched && {
                                 buildingRoom: matched.buildingRoom || prev.buildingRoom,
-                                contactPhone: matched.contactPhone || prev.contactPhone,
+                                contactEmail: matched.contactEmail || prev.contactEmail,
                                 serviceIds: prev.serviceIds.length ? prev.serviceIds : matchedServices,
                               }),
                             }));
@@ -785,26 +761,25 @@ export default function AdminDepartmentsPage() {
                 </div>
 
                 <div className="modal-field">
-                  <label htmlFor="dept-phone" className="modal-label">
-                    Contact Phone
+                  <label htmlFor="dept-email" className="modal-label">
+                    Contact Email
                   </label>
                   <div className="relative flex items-center">
-                    <div className="absolute left-3 flex items-center gap-2 pointer-events-none select-none z-10">
-                      <EthiopianFlag className="w-5 h-3.5 shadow-2xs rounded-xs shrink-0" />
-                      <span className="w-px h-4 bg-slate-300" />
-                    </div>
+                    <Mail className="absolute left-3 w-4 h-4 text-slate-400 pointer-events-none" aria-hidden="true" />
                     <input
-                      id="dept-phone"
-                      type="tel"
-                      value={form.contactPhone}
-                      onChange={(e) => handlePhoneChange(e.target.value)}
-                      placeholder="+251 9XX XXX XXX"
-                      className="modal-input font-mono"
-                      style={{ paddingLeft: "3.5rem" }}
+                      id="dept-email"
+                      type="email"
+                      required
+                      autoComplete="off"
+                      value={form.contactEmail}
+                      onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
+                      placeholder="registry@woreda.gov.et"
+                      className="modal-input"
+                      style={{ paddingLeft: "2.25rem" }}
                     />
                   </div>
                   <span className="text-[11px] text-slate-400 mt-0.5">
-                    Ethiopian mobile number starting with +2519
+                    Where citizens can write to this department
                   </span>
                 </div>
 

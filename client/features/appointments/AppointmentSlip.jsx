@@ -65,8 +65,8 @@ export default function AppointmentSlip({ appointment, service }) {
             <span className="font-semibold text-slate-900">{appointment.citizenName}</span>
           </div>
           <div>
-            <span className="text-xs text-slate-500 block">Phone Number</span>
-            <span className="font-mono text-slate-900">{appointment.citizenPhone}</span>
+            <span className="text-xs text-slate-500 block">Email</span>
+            <span className="text-slate-900 break-all">{appointment.citizenEmail || "—"}</span>
           </div>
           <div>
             <span className="text-xs text-slate-500 block">National / Kebele ID</span>

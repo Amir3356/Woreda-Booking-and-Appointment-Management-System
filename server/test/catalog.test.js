@@ -21,13 +21,15 @@ test("Catalog Validations - departmentSchema accepts serviceIds array or string"
     name: "Legal Affairs",
     code: "LEG",
     buildingRoom: "Room 101",
-    contactPhone: "+251 11 551 2341",
+    contactEmail: "Legal@Woreda.gov.et",
     serviceIds: ["srv-1", "srv-2"],
   });
 
   assert.equal(result.success, true);
   assert.equal(result.data.name, "Legal Affairs");
   assert.deepEqual(result.data.serviceIds, ["srv-1", "srv-2"]);
+  assert.equal(result.data.contactEmail, "legal@woreda.gov.et");
+  assert.equal(departmentSchema.safeParse({ ...result.data, contactEmail: "+251 11 551 2341" }).success, false, "a phone number is not a contact email");
 });
 
 test("Catalog Validations - departmentListQuery accepts cursor-based pagination and search", () => {

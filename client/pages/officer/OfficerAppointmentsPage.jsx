@@ -106,7 +106,13 @@ export default function OfficerAppointmentsPage() {
           const isTargetOfficer =
             !msg?.entityId ||
             msg.entityId === current.id ||
-            (msg?.staff && (msg.staff.id === current.id || msg.staff.phone === current.phone));
+            (msg?.staff &&
+              (msg.staff.id === current.id ||
+                Boolean(
+                  msg.staff.email &&
+                    current.email &&
+                    msg.staff.email.toLowerCase() === current.email.toLowerCase()
+                )));
 
           if (isTargetOfficer) {
             if (msg?.staff && Array.isArray(msg.staff.serviceIds)) {
@@ -270,7 +276,7 @@ export default function OfficerAppointmentsPage() {
 
       if (q) {
         const citizen = (apt.citizenName || "").toLowerCase();
-        const phone = (apt.citizenPhone || "").toLowerCase();
+        const email = (apt.citizenEmail || "").toLowerCase();
         const service = (apt.serviceName || "").toLowerCase();
         const ref = (apt.referenceNumber || "").toLowerCase();
         const date = (apt.date || "").toLowerCase();
@@ -279,7 +285,7 @@ export default function OfficerAppointmentsPage() {
         const status = (apt.status || "").toLowerCase();
         const matchesQuery =
           citizen.includes(q) ||
-          phone.includes(q) ||
+          email.includes(q) ||
           service.includes(q) ||
           ref.includes(q) ||
           date.includes(q) ||
@@ -306,7 +312,7 @@ export default function OfficerAppointmentsPage() {
         return (
           <>
             <div className="font-bold text-slate-900">{apt.citizenName}</div>
-            <span className="text-[10px] text-slate-500 font-normal">{apt.citizenPhone}</span>
+            <span className="text-[10px] text-slate-500 font-normal">{apt.citizenEmail}</span>
           </>
         );
       },
@@ -477,7 +483,7 @@ export default function OfficerAppointmentsPage() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search citizen, phone, service, date, ref..."
+            placeholder="Search citizen, email, service, date, ref..."
             className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-none"
           />
           {search && (

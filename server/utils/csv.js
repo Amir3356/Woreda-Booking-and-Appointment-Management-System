@@ -5,11 +5,11 @@ function csvField(field) {
   return needsQuotes ? `"${field.replaceAll('"', '""')}"` : field;
 }
 
-const CSV_HEADER = ["Reference", "Citizen", "Phone", "Department", "Service", "Date", "Time Slot", "Status"];
+const CSV_HEADER = ["Reference", "Citizen", "Email", "Department", "Service", "Date", "Time Slot", "Status"];
 
 export function appointmentsCsv(list) {
   const rows = [CSV_HEADER, ...list.map((a) => [
-    a.referenceNumber, a.citizenName, a.citizenPhone, a.departmentName, a.serviceName, a.date, a.timeSlot, a.status,
+    a.referenceNumber, a.citizenName, a.citizenEmail, a.departmentName, a.serviceName, a.date, a.timeSlot, a.status,
   ])];
   return rows.map((r) => r.map((f) => csvField(String(f ?? ""))).join(",") + "\n").join("");
 }

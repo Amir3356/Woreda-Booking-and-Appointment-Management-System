@@ -651,9 +651,9 @@ export default function CitizenBookAppointmentPage() {
     if (currentUser.id && apt.citizenId && apt.citizenId !== currentUser.id) {
       return false;
     }
-    const aptPhone = (apt.citizenPhone || apt.phone || "").replace(/\D/g, "");
-    const userPhone = (currentUser.phone || "").replace(/\D/g, "");
-    if (aptPhone && userPhone && aptPhone !== userPhone && !aptPhone.endsWith(userPhone) && !userPhone.endsWith(aptPhone)) {
+    const aptEmail = (apt.citizenEmail || "").trim().toLowerCase();
+    const userEmail = (currentUser.email || "").trim().toLowerCase();
+    if (aptEmail && userEmail && aptEmail !== userEmail) {
       return false;
     }
     return true;
@@ -863,7 +863,7 @@ export default function CitizenBookAppointmentPage() {
 
     try {
       await bookAppointment({
-        // The server uses the full name and phone number of the citizen's account (from sign-up).
+        // The server uses the full name and email address of the citizen's account (from sign-up).
         departmentId: selectedSlot.departmentId,
         serviceId: selectedSlot.serviceId,
         date: selectedSlot.date,

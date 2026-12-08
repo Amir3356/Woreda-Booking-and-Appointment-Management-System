@@ -9,6 +9,7 @@
 //    and client-side requests must provide matching token in the "X-CSRF-Token" header.
 import { randomBytes } from "node:crypto";
 import { ForbiddenError } from "../utils/errors.js";
+import { PUBLIC_AUTH_PATHS } from "../routes/auth.routes.js";
 
 export const CSRF_COOKIE_NAME = "woreda_csrf";
 const CSRF_HEADER_NAME = "x-csrf-token";
@@ -60,13 +61,8 @@ export function csrfProtection({ allowedOrigins = [], isProduction = false, auth
 
     // If request uses cookie authentication, verify matching CSRF token header
     const hasAuthCookie = Boolean(req.cookies?.[authCookieName]);
-    const isAuthRoute =
-      req.path === "/auth/login" ||
-      req.path === "/auth/register" ||
-      req.path === "/auth/logout" ||
-      req.path.endsWith("/auth/login") ||
-      req.path.endsWith("/auth/register") ||
-      req.path.endsWith("/auth/logout");
+    // Sign-in endpoints start a session, so they cannot require the token of one (Origin is still checked above).
+    const isAuthRoute = PUBLIC_AUTH_PATHS.some((p) => req.path === p || req.path.endsWith(p));
 
     if (hasAuthCookie && !isAuthRoute) {
       const clientToken = req.get(CSRF_HEADER_NAME) || req.get("x-xsrf-token");

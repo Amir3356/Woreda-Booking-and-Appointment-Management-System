@@ -12,7 +12,21 @@ export function createStaffController(staffService) {
       okWithCursor(res, "Citizens retrieved successfully.", items, cursor, { totalRegistered, filters });
     },
     async provision(req, res) {
-      ok(res, 201, "Staff account provisioned successfully.", { id: await staffService.provision(req.body) });
+      const { id, invitation } = await staffService.provision(req.body);
+      const message = !invitation
+        ? "Staff account provisioned successfully."
+        : invitation.failed
+          ? "Staff account created, but the invitation email could not be sent. Use Resend invitation."
+          : invitation.emailed
+            ? `Staff account created. An invitation link was sent to ${invitation.sentTo}.`
+            : "Staff account created. Email is not configured, so the invitation link was not emailed.";
+      ok(res, 201, message, { id, invitation });
+    },
+    async resendInvitation(req, res) {
+      const invitation = await staffService.resendInvitation(req.params.id);
+      ok(res, 200, invitation.emailed
+        ? `A new invitation link was sent to ${invitation.sentTo}.`
+        : "Email is not configured, so the new invitation link was not emailed.", invitation);
     },
     async update(req, res) {
       ok(res, 200, "Staff account updated successfully.", await staffService.update(req.params.id, req.body));

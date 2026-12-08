@@ -1,4 +1,4 @@
-export { ApiError, tokenStorage } from "./httpClient";
+export { ApiError, session } from "./httpClient";
 export { authApi } from "./authApi";
 export { profileApi } from "./profileApi";
 export { departmentApi } from "./departmentApi";

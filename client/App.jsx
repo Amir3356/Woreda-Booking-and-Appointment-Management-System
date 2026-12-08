@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import { useStore } from "@/context";
-import { profileApi, authApi } from "@/api";
+import { authApi } from "@/api";
 import { subscribe } from "@/api/realtime";
 
 // Layouts
@@ -10,7 +10,9 @@ import { AdminLayout, OfficerLayout, CitizenLayout } from "@/layout";
 // Public pages
 import LandingPage from "@/pages/LandingPage";
 import AuthPage from "@/pages/AuthPage";
-import RegisterPage from "@/pages/RegisterPage";
+import AcceptInvitePage from "@/pages/AcceptInvitePage";
+import ForgotPasswordPage from "@/pages/ForgotPasswordPage";
+import ResetPasswordPage from "@/pages/ResetPasswordPage";
 import AboutPage from "@/pages/AboutPage";
 import ServicesPage from "@/pages/ServicesPage";
 import DepartmentsPage from "@/pages/DepartmentsPage";
@@ -89,41 +91,39 @@ export default function App() {
       timer = setTimeout(() => loadAppointments().catch(() => {}), 300);
     };
     loadAppointments().catch(() => {});
-    // A citizen session restored from the token has no phone number; fill it from the profile.
+    // Check the saved session with the server: the HTTP-only cookie may have expired or been
+    // revoked (signed out elsewhere). A valid session refreshes the profile and renews the cookie.
     const { currentUser } = useStore.getState();
-    if (currentUser?.role === "CITIZEN" && !currentUser.phone) {
-      profileApi
-        .get()
-        .then(({ data }) => {
-          const now = useStore.getState().currentUser;
-          if (now?.id === currentUser.id) useStore.setState({ currentUser: { ...now, ...data, role: "CITIZEN" } });
-        })
-        .catch(() => {});
-    } else if (currentUser?.role === "OFFICER") {
-      authApi
-        .me()
-        .then(({ data }) => {
-          const now = useStore.getState().currentUser;
-          if (now?.id === currentUser.id && data) {
-            useStore.setState({
-              currentUser: {
-                ...now,
-                ...data,
-                role: "OFFICER",
-                serviceIds: Array.isArray(data.serviceIds) ? data.serviceIds : (now.serviceIds || []),
-              },
-            });
-          }
-        })
-        .catch(() => {});
-    }
+    authApi
+      .me()
+      .then(({ data }) => {
+        const now = useStore.getState().currentUser;
+        if (!data || now?.id !== currentUser?.id) return;
+        if (data.id !== now.id || data.role !== now.role) {
+          useStore.getState().setCurrentUser(null);
+          return;
+        }
+        useStore.setState({
+          currentUser: {
+            ...now,
+            ...data,
+            serviceIds: Array.isArray(data.serviceIds) ? data.serviceIds : (now.serviceIds || []),
+          },
+        });
+      })
+      .catch((err) => {
+        // 401: no valid session any more. Other errors (server unreachable) keep the user signed in.
+        if (err?.status === 401 && useStore.getState().currentUser?.id === currentUser?.id) {
+          useStore.getState().setCurrentUser(null);
+        }
+      });
     const handleStaffChange = (msg) => {
       const current = useStore.getState().currentUser;
       if (current?.role === "OFFICER") {
         const isSelf =
           !msg?.entityId ||
           msg.entityId === current.id ||
-          (msg?.staff && (msg.staff.id === current.id || msg.staff.phone === current.phone));
+          (msg?.staff && (msg.staff.id === current.id || (msg.staff.email && msg.staff.email === current.email)));
         if (isSelf) {
           if (msg?.staff && Array.isArray(msg.staff.serviceIds)) {
             useStore.setState((state) => ({
@@ -172,7 +172,12 @@ export default function App() {
       <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<AuthPage />} />
       <Route path="/signup" element={<AuthPage />} />
-      <Route path="/register" element={<RegisterPage />} />
+      {/* Staff invitation link from Admin > Account Provision: choose a password, then the dashboard. */}
+      <Route path="/accept-invite" element={<AcceptInvitePage />} />
+      {/* Forgot password: request a link by email, then choose a new password from the link. */}
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/register" element={<Navigate to="/signup" replace />} />
       <Route path="/about" element={<AboutPage />} />
       <Route path="/services" element={<ServicesPage />} />
       <Route path="/departments" element={<DepartmentsPage />} />

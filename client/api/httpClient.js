@@ -4,10 +4,10 @@ import { recordServerTime } from "@/utils/countdown";
 // the response envelope and error handling live in one place.
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8080/api/v1";
-const COOKIE_NAME = "woreda_token";
-const TOKEN_STORAGE_KEY = "woreda_jwt_token";
 const CSRF_COOKIE_NAME = "woreda_csrf";
 const CSRF_STORAGE_KEY = "woreda_csrf_token";
+// Older versions kept a copy of the access token readable by page scripts; remove it.
+const LEGACY_TOKEN_KEY = "woreda_jwt_token";
 
 function getCsrfToken() {
   if (typeof document !== "undefined") {
@@ -24,47 +24,38 @@ function getCsrfToken() {
   return null;
 }
 
-export const tokenStorage = {
-  get: () => {
-    try {
-      if (typeof window !== "undefined" && window.localStorage) {
-        const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-        if (stored) return stored;
-      }
-    } catch {
-      // ignore
-    }
-    if (typeof document === "undefined") return null;
-    const match = document.cookie.match(new RegExp("(^|;\\s*)(" + COOKIE_NAME + ")=([^;]*)"));
-    return match ? decodeURIComponent(match[3]) : null;
-  },
-  set: (token, maxAgeDays = 365) => {
-    if (!token) return;
-    try {
-      if (typeof window !== "undefined" && window.localStorage) {
-        window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
-      }
-    } catch {
-      // ignore
-    }
-    if (typeof document === "undefined") return;
-    const maxAge = maxAgeDays * 24 * 60 * 60;
-    document.cookie = `${COOKIE_NAME}=${encodeURIComponent(token)}; path=/; max-age=${maxAge}; SameSite=Lax`;
-  },
+/** Remembers the CSRF token the server returned (mirrored in the X-CSRF-Token header). */
+export function rememberCsrfToken(token) {
+  if (!token) return;
+  try {
+    window.localStorage?.setItem(CSRF_STORAGE_KEY, token);
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * The access token (JWT) lives only in the server's HTTP-only "woreda_token" cookie, which the
+ * browser sends with every request (credentials: "include"). Page scripts never see it, so an
+ * injected script cannot steal it. This only clears what the client itself keeps.
+ */
+export const session = {
   clear: () => {
     try {
-      if (typeof window !== "undefined" && window.localStorage) {
-        window.localStorage.removeItem(TOKEN_STORAGE_KEY);
-        window.localStorage.removeItem(CSRF_STORAGE_KEY);
-      }
+      window.localStorage?.removeItem(LEGACY_TOKEN_KEY);
+      window.localStorage?.removeItem(CSRF_STORAGE_KEY);
     } catch {
       // ignore
     }
-    if (typeof document === "undefined") return;
-    document.cookie = `${COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax`;
-    document.cookie = `${CSRF_COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax`;
   },
 };
+
+// Drop a token stored by an older version of this app.
+try {
+  if (typeof window !== "undefined") window.localStorage?.removeItem(LEGACY_TOKEN_KEY);
+} catch {
+  // ignore
+}
 
 /** Error thrown for any non-2xx response, carrying the API's error envelope. */
 export class ApiError extends Error {
@@ -91,8 +82,6 @@ function buildUrl(path, params) {
  */
 export async function request(method, path, { body, params, raw = false } = {}) {
   const headers = { Accept: "application/json" };
-  const token = tokenStorage.get();
-  if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
 
   const csrfToken = getCsrfToken();
@@ -108,18 +97,7 @@ export async function request(method, path, { body, params, raw = false } = {}) 
   });
 
   const responseCsrf = response.headers.get("x-csrf-token");
-  if (responseCsrf) {
-    try {
-      if (typeof window !== "undefined" && window.localStorage) {
-        window.localStorage.setItem(CSRF_STORAGE_KEY, responseCsrf);
-      }
-    } catch {
-      // ignore
-    }
-    if (typeof document !== "undefined") {
-      document.cookie = `${CSRF_COOKIE_NAME}=${encodeURIComponent(responseCsrf)}; path=/; max-age=31536000; SameSite=Lax`;
-    }
-  }
+  if (responseCsrf) rememberCsrfToken(responseCsrf);
 
   if (raw && response.ok) return response;
 

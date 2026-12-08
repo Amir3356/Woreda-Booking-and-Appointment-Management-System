@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
-import { DataTable, EthiopianFlag } from "@/components/ui";
+import { DataTable } from "@/components/ui";
 import { useStore } from "@/context";
 import { staffApi } from "@/api";
 import { subscribe } from "@/api/realtime";
@@ -19,8 +19,9 @@ function formatCitizenFromEvent(raw) {
   return {
     id: raw.id,
     fullName: raw.fullName,
-    phone: raw.phone,
     email: raw.email,
+    ...(raw.emailVerified !== undefined ? { emailVerified: raw.emailVerified } : {}),
+    ...(raw.authProvider ? { authProvider: raw.authProvider } : {}),
     nationalId: raw.nationalId,
     isActive: raw.isActive ?? true,
     createdAt: raw.createdAt || new Date().toISOString(),
@@ -98,15 +99,16 @@ export default function AdminCitizenManagementPage() {
         const matchesSearch =
           !q ||
           (formatted?.fullName || "").toLowerCase().includes(q) ||
-          (formatted?.phone || "").toLowerCase().includes(q) ||
           (formatted?.nationalId || "").toLowerCase().includes(q) ||
           (formatted?.email || "").toLowerCase().includes(q);
 
         if (formatted && matchesSearch) {
           setServerCitizens((prev) => {
-            const exists = prev.some((c) => c.id === formatted.id || (c.phone && c.phone === formatted.phone));
+            const sameEmail = (c) =>
+              Boolean(c.email && formatted.email && c.email.toLowerCase() === formatted.email.toLowerCase());
+            const exists = prev.some((c) => c.id === formatted.id || sameEmail(c));
             const next = exists
-              ? prev.map((c) => (c.id === formatted.id || c.phone === formatted.phone ? { ...c, ...formatted } : c))
+              ? prev.map((c) => (c.id === formatted.id || sameEmail(c) ? { ...c, ...formatted } : c))
               : [formatted, ...prev];
             return next.slice(0, PAGE_SIZE);
           });
@@ -151,7 +153,7 @@ export default function AdminCitizenManagementPage() {
   const rangeStart = activeCursorMeta.totalCount === 0 ? 0 : (activeCursorMeta.current || 0) + 1;
   const rangeEnd = Math.min(activeCursorMeta.totalCount || 0, (activeCursorMeta.current || 0) + displayedCitizens.length);
 
-  // Table columns definition: Full Legal Name, Phone Number, Registered Date, Status
+  // Table columns definition: Full Legal Name, Email, Registered Date, Status
   const citizenColumns = [
     {
       id: "fullName",
@@ -166,17 +168,34 @@ export default function AdminCitizenManagementPage() {
       ),
     },
     {
-      id: "phone",
-      accessorKey: "phone",
-      header: "Phone Number",
+      id: "email",
+      accessorKey: "email",
+      header: "Email",
       sortFn: "text",
-      meta: { className: "text-slate-600 font-mono text-xs" },
-      cell: ({ row }) => (
-        <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
-          <EthiopianFlag className="w-4 h-3 shrink-0 shadow-2xs" />
-          <span>{row.original.phone}</span>
-        </span>
-      ),
+      meta: { className: "text-slate-600 text-xs" },
+      cell: ({ row }) => {
+        const c = row.original;
+        const isGoogle = c.authProvider === "google";
+        const verified = isGoogle || c.emailVerified === true;
+        return (
+          <span className="inline-flex flex-wrap items-center gap-1.5 font-medium text-slate-700">
+            <span className="break-all">{c.email || "—"}</span>
+            {c.email && (
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                  isGoogle
+                    ? "bg-blue-50 text-blue-700 border border-blue-200"
+                    : verified
+                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                      : "bg-amber-50 text-amber-700 border border-amber-200"
+                }`}
+              >
+                {isGoogle ? "Google" : verified ? "Verified" : "Unverified"}
+              </span>
+            )}
+          </span>
+        );
+      },
     },
     {
       id: "createdAt",
@@ -252,7 +271,7 @@ export default function AdminCitizenManagementPage() {
               setSearch(e.target.value);
               setCursor(0);
             }}
-            placeholder="Search by name, phone..."
+            placeholder="Search by name, email..."
             className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-[#0b2545] focus:outline-none bg-slate-50/50"
           />
           {search && (
@@ -290,7 +309,7 @@ export default function AdminCitizenManagementPage() {
         <DataTable
           data={displayedCitizens}
           columns={citizenColumns}
-          getRowId={(c) => c.id || c.phone}
+          getRowId={(c) => c.id || c.email}
           initialSorting={[]}
           pageSize={null}
           itemLabel="citizens"

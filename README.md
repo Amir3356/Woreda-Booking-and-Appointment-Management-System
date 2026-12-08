@@ -66,7 +66,7 @@ All endpoints are under `/api/v1`; `GET /healthz` reports service health.
 | Role | Who | Main pages (sidebar) |
 |---|---|---|
 | **Visitor** (not signed in) | Anyone | Home/sign-in, Register, About, Services, Departments, Contact, Track |
-| **Citizen** | A resident who registered with a phone number | Appointment, My Queue |
+| **Citizen** | A resident who registered with an email address (or Google) | Appointment, My Queue |
 | **Department Officer** (Department Head) | Staff assigned to one department and one or more of its services | Appointment, Queue |
 | **Administrator** | Woreda central administration | Account Provision, Citizen Management, Department Management, Service Management, Schedule Management, Audit Logs |
 
@@ -108,10 +108,12 @@ Requirement IDs are stable so they can be referenced from tests and change reque
 
 | ID | Requirement |
 |---|---|
-| FR-AUTH-01 | A visitor can register as a citizen with full name, Ethiopian mobile number (`+2519XXXXXXXX`; `09…`, `9…` and `251…` forms are normalized) and password; email and address are optional. |
-| FR-AUTH-02 | A phone number or email can belong to only one account. |
-| FR-AUTH-03 | Citizens sign in with phone number and password; staff sign in with email (or phone) and password. |
-| FR-AUTH-04 | After 5 failed sign-in attempts for the same phone or email, that identifier is locked for 15 minutes. |
+| FR-AUTH-01 | A visitor can register as a citizen with full name, email address and password (8+ characters with a number or symbol; stored as a bcrypt hash). The account stays unverified until the 6-digit code sent to that email (SMTP) is entered; then the citizen is signed in. |
+| FR-AUTH-02 | An email address can belong to only one account (case-insensitive). |
+| FR-AUTH-03 | Every role signs in with email and password. A citizen whose email is not verified yet gets a new code instead of a session; verified accounts are not asked for a code. |
+| FR-AUTH-04 | After 5 failed sign-in attempts for the same email, that email is locked for 15 minutes. |
+| FR-AUTH-07 | Citizens can **Continue with Google**: the server verifies Google's ID token (signature, audience, expiry, verified email). A known email signs in to that account (and links it); an unknown email creates a citizen account. No code is asked. Staff accounts cannot use Google. |
+| FR-AUTH-08 | Verification codes expire after 10 minutes, work once, are stored only as an HMAC, allow 5 wrong tries, and can be re-sent once a minute and at most 5 times an hour. |
 | FR-AUTH-05 | Signing out revokes the session on the server, so the old token can no longer be used. |
 | FR-AUTH-06 | Each role is taken to its own portal after sign-in (`/citizen`, `/officer`, `/admin`). |
 
@@ -120,7 +122,7 @@ Requirement IDs are stable so they can be referenced from tests and change reque
 | ID | Requirement |
 |---|---|
 | FR-PUB-01 | Visitors can browse active departments and public services (fee, processing time, required documents). |
-| FR-PUB-02 | Anyone can track an appointment by reference number or phone number and see its stage (Submitted, Approved, Checked In, In Progress, Delivered); personal contact details are not shown. |
+| FR-PUB-02 | Anyone can track an appointment by reference number or email address and see its stage (Submitted, Approved, Checked In, In Progress, Delivered); personal contact details are not shown. |
 | FR-PUB-03 | Booking requires signing in; open dates and times can be viewed before signing in. |
 
 ### 4.3 Citizen: booking (Appointment page)
@@ -129,7 +131,7 @@ Requirement IDs are stable so they can be referenced from tests and change reque
 |---|---|
 | FR-BOOK-01 | The citizen sees the bookable services (with daily capacity and today's availability) and opens a booking form with **Book Slot**. |
 | FR-BOOK-02 | The form offers only dates and times allowed by the schedule; each time shows whether it is free and the citizen's expected order in the queue. |
-| FR-BOOK-03 | A booking is always made under the full name and phone number of the citizen's account. |
+| FR-BOOK-03 | A booking is always made under the full name and email address of the citizen's account. |
 | FR-BOOK-04 | The server refuses a booking in the past, outside working days or hours, in the lunch break, off the time grid, on a calendar-exception date, on a full time slot, or beyond the service's or department's daily capacity. |
 | FR-BOOK-05 | Each booking gets a reference number `WRD-YYYYMMDD-NNNN` and starts as **Pending**. |
 | FR-BOOK-06 | If **today** is closed by a calendar exception for the service, **Book Slot** shows a notice only and does not open the form. |
@@ -167,9 +169,9 @@ Requirement IDs are stable so they can be referenced from tests and change reque
 |---|---|
 | FR-ADM-01 | **Account Provision:** create, edit, activate/deactivate and delete staff accounts. An officer must be assigned to a department and at least one service of that department. |
 | FR-ADM-02 | **Citizen Management:** browse and search registered citizens with location filters (cursor-based pages). |
-| FR-ADM-03 | **Department Management:** create, edit, activate/deactivate and delete departments (unique code, room, contact phone). |
+| FR-ADM-03 | **Department Management:** create, edit, activate/deactivate and delete departments (unique code, room, contact email). |
 | FR-ADM-04 | **Service Management:** create, edit, activate/deactivate and delete services (code, department, duration, daily quota, fee, processing time, required documents). |
-| FR-ADM-05 | **System settings:** woreda name, region, hotline, emergency phone, maximum parallel bookings per time slot and cancellation cutoff (hours), plus stored options listed in [Known gaps](#8-known-gaps). |
+| FR-ADM-05 | **System settings:** woreda name, region, hotline, reception email, maximum parallel bookings per time slot and cancellation cutoff (hours), plus stored options listed in [Known gaps](#8-known-gaps). |
 | FR-ADM-06 | **Reports:** appointment outcome summary for Today, This Week or This Month (optionally per department), a geographical breakdown, and a CSV export of the appointment registry. |
 
 ### 4.7 Schedule Management (administrator only)
@@ -204,14 +206,14 @@ Requirement IDs are stable so they can be referenced from tests and change reque
 | ID | Requirement |
 |---|---|
 | NFR-SEC-01 | Passwords are stored as bcrypt hashes and must be at least 8 characters with a digit or symbol. |
-| NFR-SEC-02 | Sessions use a signed JWT (HS256) in an **HttpOnly** cookie (`Secure` in production, `SameSite=Lax`); a Bearer token is also accepted for API clients. |
+| NFR-SEC-02 | Sessions use a signed JWT (HS256, expiry from `JWT_EXPIRES_IN`, default 7 days, renewed while the user is active) in an **HttpOnly** cookie (`Secure` in production, `SameSite=Lax`); the token is never returned to page scripts or stored in localStorage. A Bearer token is also accepted for API clients. |
 | NFR-SEC-03 | State-changing requests made with the session cookie require a matching CSRF token (double-submit cookie) and an allowed `Origin`. |
 | NFR-SEC-04 | Every endpoint enforces role, department, service and ownership rules on the server (CASL); a citizen can never read or change another citizen's data. |
 | NFR-SEC-05 | All request bodies and query strings are validated with Zod; invalid input gets `422` with field-level messages and never reaches the database. All SQL uses parameters. |
-| NFR-SEC-06 | Requests are rate-limited per IP (5 per second with a burst of 50; sign-in and registration 20 per minute with a burst of 10). |
+| NFR-SEC-06 | Requests are rate-limited per IP: the whole API 5 per second (burst 50); each auth route has its own budget — login 10/min, code checks 10/min, sign-up 10 per 15 min, code re-sends 5 per 15 min. Refusals are `429` with `Retry-After` and a message saying how long to wait; responses carry `RateLimit-Limit/Remaining/Reset`. Per account: 5 failed logins lock the email for 15 min; a code allows 5 guesses; codes are sent at most once a minute and 5 times an hour. Behind a proxy set `TRUST_PROXY`. |
 | NFR-SEC-07 | Security headers are set with Helmet; request bodies are limited to 1 MB; CORS allows only the configured web origins. |
 | NFR-SEC-08 | Public responses (tracking, availability) expose no personal contact details. |
-| NFR-SEC-09 | Sessions do not expire on inactivity (by design, for shared desk computers); they end on sign-out, which revokes the token. |
+| NFR-SEC-09 | Sessions end on sign-out (which revokes the token) or when the token expires (`JWT_EXPIRES_IN`); each visit renews it, so an active user stays signed in. |
 
 ### 5.2 Data integrity and concurrency
 
@@ -255,7 +257,7 @@ Requirement IDs are stable so they can be referenced from tests and change reque
 | ID | Requirement |
 |---|---|
 | NFR-L10N-01 | All dates and times are woreda time (`Africa/Addis_Ababa`, UTC+3), whatever the device's time zone. |
-| NFR-L10N-02 | Phone numbers follow the Ethiopian mobile format `+2519XXXXXXXX`. |
+| NFR-L10N-02 | People and departments are contacted by email; no form asks for a phone number. Only the public hotline is shown as a phone number. |
 
 ### 5.7 Maintainability and operability
 
@@ -320,7 +322,7 @@ for working features:
 
 ```bash
 cd server
-cp .env.example .env        # set DB_*, JWT_SECRET and the SEED_ADMIN_* values
+cp .env.example .env        # set DB_*, JWT_SECRET, JWT_EXPIRES_IN, SMTP_* and the SEED_ADMIN_* values
 npm install
 npm run migrate             # create the database (if missing) and apply migrations
 npm run seed                # create the first administrator
@@ -332,7 +334,7 @@ npm test                    # unit tests, plus integration tests when PostgreSQL
 
 ```bash
 cd client
-cp .env.example .env        # VITE_API_BASE_URL=http://localhost:8080/api/v1
+cp .env.example .env        # VITE_API_BASE_URL=http://localhost:8080/api/v1, VITE_GOOGLE_CLIENT_ID
 npm install
 npm run dev                 # http://localhost:3000
 npm run build               # production build in client/dist

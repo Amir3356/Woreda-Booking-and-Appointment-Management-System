@@ -1,13 +1,10 @@
 // Citizen profile, staff accounts and system settings.
 import { z } from "zod";
-import { optionalBoolean, optionalInt, optionalText, phone, queryInt, queryText, requiredText } from "./common.js";
+import { email, optionalBoolean, optionalEmail, optionalInt, optionalText, queryInt, queryText, requiredText } from "./common.js";
 
+// The email address is the sign-in identity and cannot be changed from the profile form.
 export const profileSchema = z.object({
   fullName: requiredText("Full name is required (min 3 characters).", 3),
-  phone,
-  // Optional: citizens register with their phone number.
-  email: z.string().trim().nullish().transform((v) => (v ? v : null))
-    .pipe(z.union([z.null(), z.email({ error: "A valid email address is required." })])),
   nationalId: optionalText,
   address: optionalText,
 });
@@ -17,11 +14,10 @@ const ROLE = 'Role must be "Department Officer" or "Admin".';
 export const provisionSchema = z
   .object({
     fullName: requiredText("Full name is required (min 3 characters).", 3),
-    phone: phone.optional(),
-    email: z.string().trim().nullish().transform((v) => (v ? v : null))
-      .pipe(z.union([z.null(), z.email({ error: "A valid email address is required." })]))
-      .optional(),
-    password: z.string({ error: "Password is required." }).min(1, { error: "Password is required." }),
+    // Staff sign in with this email address.
+    email,
+    // Optional: without one the staff member is emailed an invitation link to choose their password.
+    password: z.string().nullish().transform((v) => (v ? v.trim() : "")),
     // The admin form sends the label; the role code is accepted too.
     role: z
       .enum(["Department Officer", "Central Administrator", "Admin", "OFFICER", "ADMIN"], { error: ROLE })
@@ -32,19 +28,13 @@ export const provisionSchema = z
   .refine((s) => s.role !== "OFFICER" || s.departmentId !== null, {
     error: "Officers must be assigned to a department.",
     path: ["departmentId"],
-  })
-  .refine((s) => Boolean(s.email || s.phone), {
-    error: "Either phone number or email address is required.",
-    path: ["phone"],
   });
 
 export const updateStaffSchema = z
   .object({
     fullName: requiredText("Full name is required (min 3 characters).", 3),
-    phone: phone.optional(),
-    email: z.string().trim().nullish().transform((v) => (v ? v : null))
-      .pipe(z.union([z.null(), z.email({ error: "A valid email address is required." })]))
-      .optional(),
+    // Staff sign in with this email address.
+    email,
     password: z.string().nullish().transform((v) => (v ? v.trim() : "")),
     role: z
       .enum(["Department Officer", "Central Administrator", "Admin", "OFFICER", "ADMIN"], { error: ROLE })
@@ -55,10 +45,6 @@ export const updateStaffSchema = z
   .refine((s) => s.role !== "OFFICER" || s.departmentId !== null, {
     error: "Officers must be assigned to a department.",
     path: ["departmentId"],
-  })
-  .refine((s) => Boolean(s.email || s.phone), {
-    error: "Either phone number or email address is required.",
-    path: ["phone"],
   });
 
 export const staffListQuery = z.object({
@@ -82,7 +68,7 @@ export const settingsSchema = z.object({
   woredaName: requiredText("Woreda name is required."),
   cityRegion: optionalText,
   hotline: optionalText,
-  emergencyPhone: optionalText,
+  receptionEmail: optionalEmail.transform((v) => v ?? ""),
   smsGatewayActive: optionalBoolean,
   autoApproveBookings: optionalBoolean,
   advanceBookingDays: optionalInt(0),

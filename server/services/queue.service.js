@@ -270,7 +270,7 @@ export function createQueueService({ events, audit } = {}) {
         status: req.status,
         appointmentId,
         citizenId: finalizedApt?.citizenId,
-        citizenPhone: finalizedApt?.citizenPhone,
+        citizenEmail: finalizedApt?.citizenEmail,
         citizenName: finalizedApt?.citizenName,
         referenceNumber: finalizedApt?.referenceNumber,
         serviceName: finalizedApt?.serviceName,

@@ -10,16 +10,16 @@ export async function findOrCreate() {
 
 export async function upsert(s) {
   await query(
-    `INSERT INTO system_settings (id, woreda_name, city_region, hotline, reception_phone, sms_gateway_active,
+    `INSERT INTO system_settings (id, woreda_name, city_region, hotline, reception_email, sms_gateway_active,
        auto_approve_bookings, advance_booking_days, cancellation_cutoff_hours, max_parallel_slots, updated_at)
      VALUES ('primary', $1, $2, $3, $4, $5, $6, $7, $8, $9, now())
      ON CONFLICT (id) DO UPDATE SET
        woreda_name = EXCLUDED.woreda_name, city_region = EXCLUDED.city_region, hotline = EXCLUDED.hotline,
-       reception_phone = EXCLUDED.reception_phone, sms_gateway_active = EXCLUDED.sms_gateway_active,
+       reception_email = EXCLUDED.reception_email, sms_gateway_active = EXCLUDED.sms_gateway_active,
        auto_approve_bookings = EXCLUDED.auto_approve_bookings, advance_booking_days = EXCLUDED.advance_booking_days,
        cancellation_cutoff_hours = EXCLUDED.cancellation_cutoff_hours, max_parallel_slots = EXCLUDED.max_parallel_slots,
        updated_at = now()`,
-    [s.woredaName, s.cityRegion, s.hotline, s.emergencyPhone, s.smsGatewayActive, s.autoApproveBookings,
+    [s.woredaName, s.cityRegion, s.hotline, s.receptionEmail, s.smsGatewayActive, s.autoApproveBookings,
       s.advanceBookingDays, s.cancellationCutoffHours, s.maxParallelSlots],
   );
 }

@@ -16,10 +16,6 @@ export async function existsByEmail(email) {
   return Boolean(await one("SELECT 1 FROM users WHERE LOWER(email) = LOWER($1)", [email]));
 }
 
-export async function existsByPhone(phone) {
-  return Boolean(await one("SELECT 1 FROM users WHERE phone = $1 AND phone <> ''", [phone]));
-}
-
 export async function existsByNationalId(nationalId) {
   return Boolean(await one("SELECT 1 FROM users WHERE national_id = $1", [nationalId]));
 }
@@ -28,44 +24,72 @@ export async function exists(id) {
   return Boolean(await one("SELECT 1 FROM users WHERE id = $1", [id]));
 }
 
-/** Inserts a user and returns it. */
+/**
+ * Inserts a user and returns it. passwordHash is null for a Google-only account; emailVerified is
+ * false for a citizen who still has to enter the emailed code.
+ */
 export async function create(u) {
   const row = await one(
-    `INSERT INTO users (id, full_name, email, phone, password_hash, national_id, role, department_id, counter_number, address, is_active)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
-    [u.id, u.fullName, u.email, u.phone ?? "", u.passwordHash, u.nationalId, u.role, u.departmentId ?? null,
-      u.counterNumber ?? null, u.address ?? null, u.isActive ?? true],
+    `INSERT INTO users (id, full_name, email, password_hash, national_id, role, department_id, counter_number, address, is_active,
+       email_verified, auth_provider, google_sub)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *`,
+    [u.id, u.fullName, u.email, u.passwordHash ?? null, u.nationalId, u.role, u.departmentId ?? null,
+      u.counterNumber ?? null, u.address ?? null, u.isActive ?? true,
+      u.emailVerified ?? false, u.authProvider ?? "password", u.googleSub ?? null],
   );
   return fromRow(row);
+}
+
+/** Lookup by Google account id (includes passwordHash). */
+export async function findByGoogleSub(sub) {
+  return fromRow(await one(`${SELECT_WITH_DEPARTMENT} WHERE u.google_sub = $1`, [sub]));
+}
+
+/**
+ * New password after a reset link: also verifies the email (the link reached it) and ends every
+ * session issued before now (sessions_valid_after, checked by middleware/jwt.js).
+ */
+export async function resetPassword(id, passwordHash) {
+  await query(
+    `UPDATE users SET password_hash = $2, email_verified = true,
+       sessions_valid_after = date_trunc('second', now()), updated_at = now()
+     WHERE id = $1`,
+    [id, passwordHash],
+  );
+}
+
+/** First password of an invited staff account (only while it has none); returns true when set. */
+export async function activateInvitedStaff(id, passwordHash) {
+  const { rowCount } = await query(
+    `UPDATE users SET password_hash = $2, email_verified = true, updated_at = now()
+     WHERE id = $1 AND password_hash IS NULL AND role <> 'CITIZEN'`,
+    [id, passwordHash],
+  );
+  return rowCount === 1;
+}
+
+/** Marks the email address of an account as verified (OTP entered, or confirmed by Google). */
+export async function markEmailVerified(id) {
+  await query("UPDATE users SET email_verified = true, updated_at = now() WHERE id = $1", [id]);
+}
+
+/** Links a Google account to an existing account; signing in with Google proves the email too. */
+export async function linkGoogle(id, sub) {
+  await query("UPDATE users SET google_sub = $2, email_verified = true, updated_at = now() WHERE id = $1", [id, sub]);
+}
+
+/** A citizen who registered but never verified signs up again: new name and password, same account. */
+export async function updateUnverifiedCitizen(id, { fullName, passwordHash }) {
+  await query(
+    `UPDATE users SET full_name = $2, password_hash = $3, updated_at = now()
+     WHERE id = $1 AND role = 'CITIZEN' AND email_verified = false`,
+    [id, fullName, passwordHash],
+  );
 }
 
 /** Case-insensitive email lookup with departmentName (includes passwordHash). */
 export async function findByEmail(email) {
   return fromRow(await one(`${SELECT_WITH_DEPARTMENT} WHERE LOWER(u.email) = LOWER($1)`, [email]));
-}
-
-/** Lookup by phone number in standard (+2519...) or local (09...) format (includes passwordHash). */
-export async function findByPhone(phone) {
-  const raw = String(phone || "").trim();
-  const digits = raw.replace(/[^\d+]/g, "");
-  const normalized = digits.startsWith("+251")
-    ? digits
-    : digits.startsWith("251")
-      ? `+${digits}`
-      : digits.startsWith("09")
-        ? `+251${digits.slice(1)}`
-        : digits.startsWith("9")
-          ? `+251${digits}`
-          : digits.length === 8
-            ? `+2519${digits}`
-            : digits;
-  const localFormat = normalized.startsWith("+251") ? `0${normalized.slice(4)}` : normalized;
-  return fromRow(
-    await one(
-      `${SELECT_WITH_DEPARTMENT} WHERE (u.phone = $1 OR u.phone = $2) AND u.phone <> ''`,
-      [normalized, localFormat],
-    ),
-  );
 }
 
 export async function findById(id) {
@@ -78,10 +102,11 @@ export async function findCitizen(id) {
 
 /** Returns false when no citizen has this id. */
 export async function updateCitizen(id, f) {
+  // The email address is the sign-in identity, so the profile form cannot change it.
   const { rowCount } = await query(
-    `UPDATE users SET full_name = $2, phone = $3, email = $4, national_id = $5, address = $6, updated_at = now()
+    `UPDATE users SET full_name = $2, national_id = $3, address = $4, updated_at = now()
      WHERE id = $1 AND role = 'CITIZEN'`,
-    [id, f.fullName, f.phone, f.email, f.nationalId, f.address],
+    [id, f.fullName, f.nationalId, f.address],
   );
   return rowCount > 0;
 }
@@ -111,7 +136,7 @@ export async function findCitizenPage({
       const pSrvs = `$${params.length}`;
       where.push(`EXISTS (
         SELECT 1 FROM appointments a
-        WHERE (a.citizen_id = u.id OR (a.citizen_phone IS NOT NULL AND a.citizen_phone = u.phone))
+        WHERE (a.citizen_id = u.id OR (a.citizen_email IS NOT NULL AND LOWER(a.citizen_email) = LOWER(u.email)))
           AND a.department_id = ${pDept}
           AND a.service_id = ANY(${pSrvs})
       )`);
@@ -120,7 +145,7 @@ export async function findCitizenPage({
       const pDept = `$${params.length}`;
       where.push(`EXISTS (
         SELECT 1 FROM appointments a
-        WHERE (a.citizen_id = u.id OR (a.citizen_phone IS NOT NULL AND a.citizen_phone = u.phone))
+        WHERE (a.citizen_id = u.id OR (a.citizen_email IS NOT NULL AND LOWER(a.citizen_email) = LOWER(u.email)))
           AND a.department_id = ${pDept}
       )`);
     } else if (hasSrvs) {
@@ -128,7 +153,7 @@ export async function findCitizenPage({
       const pSrvs = `$${params.length}`;
       where.push(`EXISTS (
         SELECT 1 FROM appointments a
-        WHERE (a.citizen_id = u.id OR (a.citizen_phone IS NOT NULL AND a.citizen_phone = u.phone))
+        WHERE (a.citizen_id = u.id OR (a.citizen_email IS NOT NULL AND LOWER(a.citizen_email) = LOWER(u.email)))
           AND a.service_id = ANY(${pSrvs})
       )`);
     }
@@ -137,7 +162,7 @@ export async function findCitizenPage({
   if (search !== "") {
     params.push(containsPattern(search));
     const p = `$${params.length}`;
-    where.push(`(u.full_name ILIKE ${p} OR u.phone ILIKE ${p} OR COALESCE(u.address, '') ILIKE ${p})`);
+    where.push(`(u.full_name ILIKE ${p} OR COALESCE(u.email, '') ILIKE ${p} OR COALESCE(u.address, '') ILIKE ${p})`);
   }
   if (woreda !== "" && woreda.toUpperCase() !== "ALL") {
     params.push(woreda);
@@ -168,7 +193,7 @@ export async function findCitizenPage({
         const pSrvs = `$${scopeParams.length}`;
         scopeWhere.push(`EXISTS (
           SELECT 1 FROM appointments a
-          WHERE (a.citizen_id = u.id OR (a.citizen_phone IS NOT NULL AND a.citizen_phone = u.phone))
+          WHERE (a.citizen_id = u.id OR (a.citizen_email IS NOT NULL AND LOWER(a.citizen_email) = LOWER(u.email)))
             AND a.department_id = ${pDept}
             AND a.service_id = ANY(${pSrvs})
         )`);
@@ -177,7 +202,7 @@ export async function findCitizenPage({
         const pDept = `$${scopeParams.length}`;
         scopeWhere.push(`EXISTS (
           SELECT 1 FROM appointments a
-          WHERE (a.citizen_id = u.id OR (a.citizen_phone IS NOT NULL AND a.citizen_phone = u.phone))
+          WHERE (a.citizen_id = u.id OR (a.citizen_email IS NOT NULL AND LOWER(a.citizen_email) = LOWER(u.email)))
             AND a.department_id = ${pDept}
         )`);
       } else if (hasSrvs) {
@@ -185,7 +210,7 @@ export async function findCitizenPage({
         const pSrvs = `$${scopeParams.length}`;
         scopeWhere.push(`EXISTS (
           SELECT 1 FROM appointments a
-          WHERE (a.citizen_id = u.id OR (a.citizen_phone IS NOT NULL AND a.citizen_phone = u.phone))
+          WHERE (a.citizen_id = u.id OR (a.citizen_email IS NOT NULL AND LOWER(a.citizen_email) = LOWER(u.email)))
             AND a.service_id = ANY(${pSrvs})
         )`);
       }
@@ -199,7 +224,7 @@ export async function findCitizenPage({
 
   const addressRows = await rows("SELECT DISTINCT address FROM users WHERE role = 'CITIZEN'");
   const items = await rows(
-    `SELECT u.id, u.full_name, u.email, u.phone, u.national_id, u.address, u.is_active, u.created_at, u.updated_at
+    `SELECT u.id, u.full_name, u.email, u.email_verified, u.auth_provider, u.national_id, u.address, u.is_active, u.created_at, u.updated_at
      FROM users u WHERE ${whereSql} ORDER BY u.created_at DESC, u.id DESC
      OFFSET $${params.length + 1} LIMIT $${params.length + 2}`,
     [...params, offset, limit],
@@ -254,7 +279,7 @@ export async function findStaffPage(opts, maybeOffset, maybeLimit) {
   if (search && search.trim() !== "") {
     params.push(containsPattern(search.trim()));
     const pIdx = params.length;
-    where += ` AND (u.full_name ILIKE $${pIdx} OR u.phone ILIKE $${pIdx} OR COALESCE(u.email, '') ILIKE $${pIdx} OR COALESCE(d.name, '') ILIKE $${pIdx})`;
+    where += ` AND (u.full_name ILIKE $${pIdx} OR COALESCE(u.email, '') ILIKE $${pIdx} OR COALESCE(d.name, '') ILIKE $${pIdx})`;
   }
 
   const [{ total }] = await rows(
@@ -273,13 +298,12 @@ export async function findStaffPage(opts, maybeOffset, maybeLimit) {
 export async function updateStaff(id, f) {
   const fields = [
     "full_name = $2",
-    "phone = $3",
-    "email = $4",
-    "role = $5",
-    "department_id = $6",
+    "email = $3",
+    "role = $4",
+    "department_id = $5",
     "updated_at = now()",
   ];
-  const params = [id, f.fullName, f.phone, f.email, f.role, f.departmentId ?? null];
+  const params = [id, f.fullName, f.email, f.role, f.departmentId ?? null];
   if (f.passwordHash) {
     params.push(f.passwordHash);
     fields.push(`password_hash = $${params.length}`);

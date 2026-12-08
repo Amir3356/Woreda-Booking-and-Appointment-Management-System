@@ -601,3 +601,122 @@
     padding-top: 4rem;
   }
 }
+
+/* ---- Email verification ------------------------------------------------- */
+
+.auth-alert--info {
+  background-color: #eef4f0;
+  border: 1px solid #c9dccf;
+  color: var(--auth-green-900);
+}
+
+/* ---- Forgot password ------------------------------------------------------ */
+
+.auth-forgot {
+  margin: -0.5rem 0 0;
+  text-align: right;
+}
+
+.auth-forgot-link {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--auth-green-700);
+  text-decoration: none;
+}
+
+.auth-forgot-link:hover,
+.auth-forgot-link:focus-visible {
+  text-decoration: underline;
+}
+
+.auth-help {
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--auth-ink-soft);
+}
+
+.auth-input--code {
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.45em;
+  font-variant-numeric: tabular-nums;
+}
+
+.auth-input--code::placeholder {
+  font-size: 0.9375rem;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+.auth-switch-btn:disabled {
+  color: #7d8781;
+  cursor: default;
+  text-decoration: none;
+}
+
+.auth-switch-btn--plain {
+  margin-left: 0;
+  font-weight: 600;
+  color: var(--auth-ink-soft);
+}
+
+/* ---- Single form card on a forest-green page (no brand panel) ------------ */
+
+.auth-page {
+  background-color: var(--auth-green-900);
+  background-image: none; /* plain forest green */
+}
+
+.auth-card {
+  grid-template-columns: 1fr;
+  max-width: 540px;
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 30px 60px -28px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+.auth-form-panel {
+  padding: 3rem 3.25rem 2.5rem;
+}
+
+.auth-back-home {
+  color: var(--auth-on-green);
+}
+
+.auth-back-home:hover {
+  color: #ffffff;
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.auth-back-home:focus-visible {
+  outline: 2px solid var(--auth-amber);
+  outline-offset: 2px;
+}
+
+@media (max-width: 860px) {
+  .auth-card {
+    max-width: 540px;
+  }
+}
+
+@media (max-width: 520px) {
+  .auth-form-panel {
+    padding: 2rem 1.25rem 1.75rem;
+  }
+}
+
+/* Warm off-white card, matching the landing page's paper tone (inputs stay pure white). */
+.auth-card {
+  background-color: #fdfcf9;
+}
+
+/* A field whose value was rejected (e.g. a wrong verification code). */
+.auth-input--invalid,
+.auth-input--invalid:hover {
+  border-color: #d9534a;
+  background-color: #fff8f7;
+}
+
+.auth-input--invalid:focus {
+  border-color: #c0392b;
+  box-shadow: 0 0 0 3px rgba(192, 57, 43, 0.16);
+}

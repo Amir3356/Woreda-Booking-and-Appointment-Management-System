@@ -38,7 +38,7 @@ export async function findAll(opts) {
     params.push(`%${search.trim()}%`);
     const pIdx = params.length;
     where.push(
-      `(d.name ILIKE $${pIdx} OR d.code ILIKE $${pIdx} OR d.building_room ILIKE $${pIdx} OR d.contact_phone ILIKE $${pIdx} OR EXISTS (SELECT 1 FROM services s WHERE s.department_id = d.id AND s.name ILIKE $${pIdx}))`
+      `(d.name ILIKE $${pIdx} OR d.code ILIKE $${pIdx} OR d.building_room ILIKE $${pIdx} OR d.contact_email ILIKE $${pIdx} OR EXISTS (SELECT 1 FROM services s WHERE s.department_id = d.id AND s.name ILIKE $${pIdx}))`
     );
   }
 
@@ -66,7 +66,7 @@ export async function findPage({ isActive, departmentId, search = "", offset = 0
     params.push(`%${search.trim()}%`);
     const pIdx = params.length;
     where.push(
-      `(d.name ILIKE $${pIdx} OR d.code ILIKE $${pIdx} OR d.building_room ILIKE $${pIdx} OR d.contact_phone ILIKE $${pIdx} OR EXISTS (SELECT 1 FROM services s WHERE s.department_id = d.id AND s.name ILIKE $${pIdx}))`
+      `(d.name ILIKE $${pIdx} OR d.code ILIKE $${pIdx} OR d.building_room ILIKE $${pIdx} OR d.contact_email ILIKE $${pIdx} OR EXISTS (SELECT 1 FROM services s WHERE s.department_id = d.id AND s.name ILIKE $${pIdx}))`
     );
   }
 
@@ -96,18 +96,18 @@ export async function exists(id) {
 
 export async function create(d) {
   await query(
-    `INSERT INTO departments (id, code, name, description, building_room, contact_phone)
+    `INSERT INTO departments (id, code, name, description, building_room, contact_email)
      VALUES ($1, $2, $3, $4, $5, $6)`,
-    [d.id, d.code, d.name, d.description, d.buildingRoom, d.contactPhone],
+    [d.id, d.code, d.name, d.description, d.buildingRoom, d.contactEmail],
   );
 }
 
 /** Returns false when no department has this id. */
 export async function update(id, d) {
   const { rowCount } = await query(
-    `UPDATE departments SET code = $2, name = $3, description = $4, building_room = $5, contact_phone = $6, updated_at = now()
+    `UPDATE departments SET code = $2, name = $3, description = $4, building_room = $5, contact_email = $6, updated_at = now()
      WHERE id = $1`,
-    [id, d.code, d.name, d.description, d.buildingRoom, d.contactPhone],
+    [id, d.code, d.name, d.description, d.buildingRoom, d.contactEmail],
   );
   return rowCount > 0;
 }

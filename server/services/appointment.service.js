@@ -122,18 +122,18 @@ export function createAppointmentService({ events, audit }) {
       if (!cs || !cs.active || !cs.departmentActive) throw new NotFoundError();
       const account = await users.findById(caller.userId);
       if (!account) throw new UnauthorizedError("user account not found");
-      // A citizen books under the full name and phone number of their account (entered at sign-up).
+      // A citizen books under the full name and email address of their account (entered at sign-up).
       const isCitizen = account.role === "CITIZEN";
       const citizenName = (isCitizen ? account.fullName : req.citizenName ?? account.fullName)?.trim();
-      const citizenPhone = isCitizen ? account.phone : req.citizenPhone ?? account.phone;
+      const citizenEmail = isCitizen ? account.email : req.citizenEmail ?? account.email;
       if (!citizenName) invalid("citizenName", "Your account has no full name. Update your profile, then book again.");
-      if (!citizenPhone) invalid("citizenPhone", "Your account has no phone number. Update your profile, then book again.");
+      if (!citizenEmail) invalid("citizenEmail", "Your account has no email address. Contact the woreda office to add one, then book again.");
 
       const id = await transaction(async (client) => {
         await reservePlace(client, { serviceId: req.serviceId, departmentId: cs.departmentId, date: req.date, timeSlot: req.timeSlot },
           { date: "date", timeSlot: "timeSlot" });
         return insertWithReference(client, {
-          citizenId: caller.userId, citizenName, citizenPhone,
+          citizenId: caller.userId, citizenName, citizenEmail,
           departmentId: cs.departmentId, serviceId: req.serviceId,
           date: req.date, timeSlot: req.timeSlot, status: "PENDING", citizenNotes: req.citizenNotes,
         });
@@ -144,9 +144,9 @@ export function createAppointmentService({ events, audit }) {
       return a;
     },
 
-    /** GET /appointments/track?ref=: latest appointment by reference number or citizen phone. */
+    /** GET /appointments/track?ref=: latest appointment by reference number or citizen email. */
     async track(ref) {
-      const a = await appointments.findLatestByReferenceOrPhone(ref);
+      const a = await appointments.findLatestByReferenceOrEmail(ref);
       if (!a) throw new NotFoundError();
       return {
         referenceNumber: a.referenceNumber, citizenName: a.citizenName, serviceName: a.serviceName,

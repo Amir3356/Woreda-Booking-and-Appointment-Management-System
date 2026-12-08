@@ -13,6 +13,7 @@ export function createStaffRoutes(c) {
   router.get("/citizens", canReadStaff, validate({ query: citizenListQuery }), c.listCitizens);
   router.post("/provision", canManageStaff, validate({ body: provisionSchema }), c.provision);
   router.put("/:id", canManageStaff, validate({ body: updateStaffSchema }), c.update);
+  router.post("/:id/invitation", canManageStaff, c.resendInvitation);
   router.patch("/:id/status", canManageStaff, c.toggleStatus);
   router.delete("/:id", canManageStaff, c.remove);
   return router;

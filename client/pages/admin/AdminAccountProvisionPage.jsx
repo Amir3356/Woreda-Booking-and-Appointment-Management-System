@@ -1,11 +1,11 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { toast } from "sonner";
 import { useStore } from "@/context";
-import { DataTable, EthiopianFlag } from "@/components/ui";
+import { DataTable } from "@/components/ui";
 import { useEscapeKey } from "@/hooks";
 import { staffApi } from "@/api";
 import { subscribe } from "@/api/realtime";
-import { normalizeEthiopianPhone, describeError } from "@/utils";
+import { describeError } from "@/utils";
 import {
   Plus,
   Trash2,
@@ -19,37 +19,14 @@ import {
   ChevronRight,
   Filter,
   RotateCcw,
+  Send,
+  MailCheck,
+  Clock3,
 } from "lucide-react";
 
-/**
- * Deterministic bcrypt-compatible modular crypt format hash ($2b$10$...)
- * Used for offline/store synchronization compatibility.
- */
-function hashPassword(plainText, salt = "woreda_sec_2026") {
-  if (!plainText) return "$2b$10$e7K9aQ2F8xN4vL1P0mRt5u9xM2vK4lP7qW8yZ1aC3bE5dG7hI9jK";
-  if (plainText.startsWith("$2b$") || plainText.startsWith("$2a$")) return plainText;
-
-  let h1 = 0x811c9dc5;
-  let h2 = 0x5a1f9a2b;
-  const str = salt + plainText;
-  for (let i = 0; i < str.length; i++) {
-    const c = str.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 0x01000193);
-    h2 = Math.imul(h2 ^ (c * (i + 1)), 0x5bd1e995);
-  }
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789./";
-  let hashStr = "";
-  let v1 = Math.abs(h1);
-  let v2 = Math.abs(h2);
-  for (let i = 0; i < 53; i++) {
-    v1 = (v1 * 1664525 + 1013904223) >>> 0;
-    v2 = (v2 * 22695477 + 1) >>> 0;
-    hashStr += chars[(v1 + v2) % chars.length];
-  }
-  return `$2b$10$${hashStr}`;
-}
 
 const PAGE_SIZE = 4;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export default function AccountProvisionPage() {
   const {
@@ -106,7 +83,6 @@ export default function AccountProvisionPage() {
           if (acc.roleCode === "ADMIN" || acc.role === "Admin" || acc.role === "Central Administrator") return false;
           if (currentUser?.id && acc.id === currentUser.id) return false;
           if (currentUser?.email && acc.email && acc.email.toLowerCase() === currentUser.email.toLowerCase()) return false;
-          if (currentUser?.phone && acc.phone && acc.phone === currentUser.phone) return false;
           return true;
         });
         setPagedAccounts(staffOnly);
@@ -153,7 +129,6 @@ export default function AccountProvisionPage() {
 
   const emptyForm = {
     fullName: "",
-    phone: "+2519",
     email: "",
     password: "",
     departmentId: (departments || [])[0]?.id || "",
@@ -186,28 +161,6 @@ export default function AccountProvisionPage() {
     setCursor(0);
   };
 
-  const handlePhoneChange = (val) => {
-    if (!val || val.length < 5) {
-      setForm((prev) => ({ ...prev, phone: "+2519" }));
-      return;
-    }
-    let cleaned = val;
-    if (!cleaned.startsWith("+2519")) {
-      const digits = cleaned.replace(/[^\d]/g, "");
-      if (digits.startsWith("2519")) {
-        cleaned = "+" + digits;
-      } else if (digits.startsWith("09")) {
-        cleaned = "+2519" + digits.slice(2);
-      } else if (digits.startsWith("9")) {
-        cleaned = "+2519" + digits.slice(1);
-      } else {
-        cleaned = "+2519" + digits;
-      }
-    }
-    const suffix = cleaned.slice(5).replace(/[^\d]/g, "").slice(0, 8);
-    setForm((prev) => ({ ...prev, phone: `+2519${suffix}` }));
-  };
-
   const handleDepartmentChange = (deptId) => {
     const deptServices = (services || []).filter(
       (s) => s.departmentId === deptId && s.isActive !== false
@@ -237,7 +190,6 @@ export default function AccountProvisionPage() {
     );
     setForm({
       fullName: "",
-      phone: "+2519",
       email: "",
       password: "",
       departmentId: firstDeptId,
@@ -260,11 +212,6 @@ export default function AccountProvisionPage() {
               d.name.trim().toLowerCase() === acc.departmentName.trim().toLowerCase())
         ) || null
       : null;
-    let phoneVal = acc.phone ? normalizeEthiopianPhone(acc.phone) : "+2519";
-    if (!phoneVal.startsWith("+2519")) {
-      const digits = phoneVal.replace(/[^\d]/g, "").slice(-8);
-      phoneVal = digits ? `+2519${digits}` : "+2519";
-    }
     const currentDeptId = matchedDept?.id || acc.departmentId || (departments || [])[0]?.id || "";
     let currentServiceIds = Array.isArray(acc.serviceIds) ? [...acc.serviceIds] : [];
     if (currentServiceIds.length === 0 && currentDeptId) {
@@ -274,7 +221,6 @@ export default function AccountProvisionPage() {
     }
     setForm({
       fullName: acc.fullName || "",
-      phone: phoneVal,
       email: acc.email || "",
       password: "",
       departmentId: currentDeptId,
@@ -290,27 +236,58 @@ export default function AccountProvisionPage() {
   };
   useEscapeKey(modalOpen, closeModal);
 
+  /** Tells the admin where the invitation went (and, in development without SMTP, shows the link). */
+  const announceInvitation = (invitation, message) => {
+    if (invitation?.failed) {
+      toast.error(message || "Staff account created, but the invitation email could not be sent. Use Resend invitation.", { duration: 8000 });
+      return;
+    }
+    toast.success(message || `Invitation link sent to ${invitation?.sentTo}.`, { duration: 6000 });
+    if (invitation?.inviteLink) {
+      toast.info("Email is not configured on the server, so the link was not emailed. Copy it for the staff member:", {
+        description: invitation.inviteLink,
+        duration: 30000,
+        action: {
+          label: "Copy link",
+          onClick: () => navigator.clipboard?.writeText(invitation.inviteLink).then(() => toast.success("Invitation link copied.")),
+        },
+      });
+    }
+  };
+
+  const [resendingId, setResendingId] = useState(null);
+  const handleResendInvitation = async (acc) => {
+    if (resendingId) return;
+    setResendingId(acc.id);
+    try {
+      const res = await staffApi.resendInvitation(acc.id);
+      announceInvitation(res?.data, res?.message);
+    } catch (err) {
+      toast.error(describeError(err, "resend the invitation"), { duration: 5000 });
+      if (err?.status === 409) fetchPagedAccounts();
+    } finally {
+      setResendingId(null);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (saving) return;
 
     const cleanFullName = form.fullName.trim();
-    const phoneClean = normalizeEthiopianPhone(form.phone);
+    const cleanEmail = (form.email || "").trim().toLowerCase();
     const cleanPassword = form.password.trim();
 
     if (!cleanFullName) {
       toast.error("Full name is required.", { duration: 5000 });
       return;
     }
-    if (!phoneClean || !/^\+2519\d{8}$/.test(phoneClean)) {
-      toast.error(
-        "Please enter a valid Ethiopian mobile number starting with +2519 (e.g. +251911234567).",
-        { duration: 5000 }
-      );
+    if (!cleanEmail || !EMAIL_RE.test(cleanEmail)) {
+      toast.error("Please enter a valid email address (e.g. name@example.com).", { duration: 5000 });
       return;
     }
-    if (!editingAccount && !cleanPassword) {
-      toast.error("Password is required.", { duration: 5000 });
+    if (editingAccount && cleanPassword && (cleanPassword.length < 8 || !/[\p{Nd}\p{P}\p{S}]/u.test(cleanPassword))) {
+      toast.error("The new password must be at least 8 characters and include a number or symbol.", { duration: 5000 });
       return;
     }
 
@@ -326,7 +303,6 @@ export default function AccountProvisionPage() {
 
     const matchedDept = (departments || []).find((d) => d.id === form.departmentId);
     const departmentName = matchedDept?.name || "";
-    const cleanEmail = form.email?.trim() || `${phoneClean.replace(/\D/g, "")}@woreda.gov.et`;
     const apiRole = editingAccount?.roleCode === "ADMIN" && !form.departmentId ? "ADMIN" : "OFFICER";
 
     setSaving(true);
@@ -334,30 +310,26 @@ export default function AccountProvisionPage() {
       if (editingAccount) {
         await staffApi.update(editingAccount.id, {
           fullName: cleanFullName,
-          phone: phoneClean,
           email: cleanEmail,
           ...(cleanPassword ? { password: cleanPassword } : {}),
           role: apiRole,
           departmentId: form.departmentId,
           serviceIds: form.serviceIds,
         });
-        updateProvisionedAccount(editingAccount.phone || editingAccount.email, {
+        updateProvisionedAccount(editingAccount.email, {
           id: editingAccount.id,
           role: departmentName || "Department Officer",
           departmentId: form.departmentId,
           serviceIds: form.serviceIds,
           fullName: cleanFullName,
-          phone: phoneClean,
           email: cleanEmail,
-          ...(cleanPassword ? { password: cleanPassword, passwordHash: hashPassword(cleanPassword) } : {}),
         });
         toast.success("Account updated successfully.", { duration: 5000 });
       } else {
-        await staffApi.provision({
+        // No password: the server emails the staff member an invitation link to choose one.
+        const created = await staffApi.provision({
           fullName: cleanFullName,
-          phone: phoneClean,
           email: cleanEmail,
-          password: cleanPassword,
           role: "OFFICER",
           departmentId: form.departmentId,
           serviceIds: form.serviceIds,
@@ -368,12 +340,9 @@ export default function AccountProvisionPage() {
           departmentId: form.departmentId,
           serviceIds: form.serviceIds,
           fullName: cleanFullName,
-          phone: phoneClean,
           email: cleanEmail,
-          password: cleanPassword,
-          passwordHash: hashPassword(cleanPassword),
         });
-        toast.success("Staff account provisioned successfully.", { duration: 5000 });
+        announceInvitation(created?.data?.invitation, created?.message);
         setCursor(0);
       }
       setModalOpen(false);
@@ -393,11 +362,11 @@ export default function AccountProvisionPage() {
       toast.error("You cannot delete your own active administrator account.", { duration: 5000 });
       return;
     }
-    const label = acc.fullName || acc.phone || acc.email;
+    const label = acc.fullName || acc.email;
     if (!window.confirm(`Are you sure you want to remove the account for "${label}"?`)) return;
     try {
       await staffApi.remove(acc.id);
-      deleteProvisionedAccount(acc.phone || acc.email);
+      deleteProvisionedAccount(acc.email);
       toast.success("Account removed successfully.", { duration: 5000 });
       await fetchPagedAccounts();
     } catch (err) {
@@ -416,16 +385,27 @@ export default function AccountProvisionPage() {
       cell: ({ row }) => row.original.fullName,
     },
     {
-      id: "phone",
-      accessorKey: "phone",
-      header: "Phone Number",
+      id: "email",
+      accessorKey: "email",
+      header: "Email",
       sortFn: "text",
-      meta: { className: "text-slate-600 font-mono text-xs" },
+      meta: { className: "text-slate-600 text-xs" },
       cell: ({ row }) => (
-        <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
-          <EthiopianFlag className="w-4 h-3 shrink-0 shadow-2xs" />
-          <span>{row.original.phone || row.original.email}</span>
-        </span>
+        <div className="flex flex-col items-start gap-1">
+          <span className="font-medium text-slate-700 break-all">{row.original.email || "—"}</span>
+          {row.original.invitationPending ? (
+            <span
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200"
+              title="The staff member has not opened the invitation link and set a password yet"
+            >
+              <Clock3 className="w-3 h-3" /> Invitation pending
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <MailCheck className="w-3 h-3" /> Active
+            </span>
+          )}
+        </div>
       ),
     },
     {
@@ -500,6 +480,17 @@ export default function AccountProvisionPage() {
         const acc = row.original;
         return (
           <div className="flex items-center justify-center gap-2">
+            {acc.invitationPending && (
+              <button
+                onClick={() => handleResendInvitation(acc)}
+                disabled={resendingId === acc.id}
+                className="p-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 transition-all cursor-pointer disabled:opacity-50"
+                title="Resend invitation link"
+                aria-label={`Resend invitation to ${acc.email}`}
+              >
+                <Send className="w-3.5 h-3.5" />
+              </button>
+            )}
             <button
               onClick={() => openEdit(acc)}
               className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 transition-all cursor-pointer"
@@ -555,7 +546,7 @@ export default function AccountProvisionPage() {
             type="text"
             value={searchQuery}
             onChange={(e) => handleSearchChange(e.target.value)}
-            placeholder="Search by name, phone or department..."
+            placeholder="Search by name, email or department..."
             className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-[#0b2545] focus:outline-none bg-slate-50/50"
           />
           {searchQuery && (
@@ -615,7 +606,7 @@ export default function AccountProvisionPage() {
         <DataTable
           data={pagedAccounts}
           columns={accountColumns}
-          getRowId={(acc) => acc.id || acc.phone || acc.email}
+          getRowId={(acc) => acc.id || acc.email}
           initialSorting={[]}
           pageSize={null}
           itemLabel="provisioned accounts"
@@ -734,39 +725,33 @@ export default function AccountProvisionPage() {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  Phone Number *
+                  Email Address *
                 </label>
-                <div className="relative flex items-center">
-                  <div className="absolute left-3.5 flex items-center gap-2 pointer-events-none select-none z-10">
-                    <EthiopianFlag className="w-5 h-3.5 shadow-xs shrink-0" />
-                    <span className="w-px h-4 bg-slate-300" />
-                  </div>
-                  <input
-                    type="tel"
-                    required
-                    value={form.phone}
-                    onChange={(e) => handlePhoneChange(e.target.value)}
-                    placeholder="+251 9XX XXX XXX"
-                    className="w-full pr-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-medium focus:ring-2 focus:ring-[#0b2545] focus:outline-none bg-slate-50 font-mono"
-                    style={{ paddingLeft: "3.75rem" }}
-                  />
-                </div>
+                <input
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  placeholder="e.g. bekele.tadesse@example.com"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-medium focus:ring-2 focus:ring-[#0b2545] focus:outline-none bg-slate-50"
+                />
                 <p className="text-[11px] text-slate-400 mt-1">
-                  Must be a valid Ethiopian mobile number starting with +2519
+                  The staff member signs in with this email address
                 </p>
               </div>
 
+              {editingAccount && (
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  {editingAccount ? "New Password (Optional)" : "Password *"}
+                  New Password (Optional)
                 </label>
                 <div className="relative" style={{ position: "relative" }}>
                   <input
                     type={showPassword ? "text" : "password"}
-                    required={!editingAccount}
-                    value={form.password}
+                                        value={form.password}
                     onChange={(e) => setForm({ ...form, password: e.target.value })}
-                    placeholder={editingAccount ? "Leave blank to keep existing password" : "Enter password"}
+                    placeholder="Leave blank to keep the current password"
                     className="w-full px-3.5 pr-10 py-2.5 rounded-xl border border-slate-300 text-xs font-medium focus:ring-2 focus:ring-[#0b2545] focus:outline-none bg-slate-50"
                     style={{ paddingRight: "2.75rem" }}
                   />
@@ -798,6 +783,7 @@ export default function AccountProvisionPage() {
                   </button>
                 </div>
               </div>
+              )}
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
@@ -884,7 +870,7 @@ export default function AccountProvisionPage() {
                   disabled={saving}
                   className="modal-btn modal-btn--primary flex-1 disabled:opacity-60"
                 >
-                  {saving ? "Saving…" : editingAccount ? "Save Changes" : "Create Staff"}
+                  {saving ? (editingAccount ? "Saving…" : "Sending invitation…") : editingAccount ? "Save Changes" : "Create Staff & Send Invite"}
                 </button>
               </div>
             </form>

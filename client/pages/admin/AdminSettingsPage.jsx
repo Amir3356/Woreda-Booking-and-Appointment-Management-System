@@ -5,7 +5,7 @@ export default function AdminSettingsPage() {
   const [woredaName, setWoredaName] = useState("Woreda 03 Public Administration");
   const [cityRegion, setCityRegion] = useState("Addis Ababa City Administration");
   const [hotline, setHotline] = useState("9840");
-  const [emergencyPhone, setEmergencyPhone] = useState("+251 11 551 0000");
+  const [receptionEmail, setReceptionEmail] = useState("reception@woreda.gov.et");
   const [smsGatewayActive, setSmsGatewayActive] = useState(true);
   const [autoApproveBookings, setAutoApproveBookings] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -69,11 +69,11 @@ export default function AdminSettingsPage() {
               />
             </div>
             <div>
-              <label className="block font-bold text-slate-700 mb-1">Central Reception Desk Phone</label>
+              <label className="block font-bold text-slate-700 mb-1">Central Reception Desk Email</label>
               <input
-                type="text"
-                value={emergencyPhone}
-                onChange={(e) => setEmergencyPhone(e.target.value)}
+                type="email"
+                value={receptionEmail}
+                onChange={(e) => setReceptionEmail(e.target.value)}
                 className="w-full px-3 py-2 border rounded-lg"
               />
             </div>

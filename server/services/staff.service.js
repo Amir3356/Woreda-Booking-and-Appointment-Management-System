@@ -63,7 +63,7 @@ function parseStaffServices(address) {
   return [];
 }
 
-export function createStaffService({ events } = {}) {
+export function createStaffService({ events, invitations } = {}) {
   return {
     /** Validated query in; {items, cursor} out (cursor is the paging meta). */
     async list({ search = "", role = "", departmentId = "", cursor = 0, pageSize = 4 } = {}) {
@@ -73,13 +73,14 @@ export function createStaffService({ events } = {}) {
           id: u.id,
           fullName: u.fullName,
           email: u.email,
-          phone: u.phone,
           role: roleLabel(u.role),
           roleCode: u.role,
           departmentId: u.departmentId,
           departmentName: u.departmentName,
           serviceIds: parseStaffServices(u.address),
           isActive: u.isActive,
+          // Invited but has not chosen a password yet (opened no invitation link).
+          invitationPending: !u.passwordHash,
           createdAt: u.createdAt,
         })),
         cursor: cursorMeta(cursor, pageSize, total),
@@ -139,8 +140,9 @@ export function createStaffService({ events } = {}) {
           return {
             id: u.id,
             fullName: u.fullName,
-            phone: u.phone,
             email: u.email,
+            emailVerified: u.emailVerified,
+            authProvider: u.authProvider,
             nationalId: u.nationalId,
             locations: parsed.location,
             woreda: parsed.woreda,
@@ -155,37 +157,58 @@ export function createStaffService({ events } = {}) {
       };
     },
 
-    /** req: validated body (role already "OFFICER" | "ADMIN"). Returns the new account id. */
+    /**
+     * req: validated body (role already "OFFICER" | "ADMIN"). Without a password (the admin form) the
+     * account waits for the staff member, who is emailed an invitation link to choose one.
+     * Returns {id, invitation} (invitation: {sentTo, expiresInHours, inviteLink?} or null).
+     */
     async provision(req) {
       if (req.departmentId !== null && req.departmentId !== undefined && !(await departments.exists(req.departmentId))) {
         throw new ValidationError().add("departmentId", "Department does not exist.");
       }
       await checkOfficerServices(req, { required: true });
       const id = newId("usr");
-      const phoneVal = req.phone || "";
-      const emailVal = req.email || (phoneVal ? `${phoneVal.replace(/\D/g, "")}@woreda.gov.et` : "");
+      const emailVal = req.email;
       const addressVal = req.serviceIds && req.serviceIds.length > 0 ? JSON.stringify({ serviceIds: req.serviceIds }) : null;
       await users
         .create({
-          id, fullName: req.fullName, email: emailVal, phone: phoneVal, passwordHash: await bcrypt.hash(req.password, BCRYPT_COST),
+          id, fullName: req.fullName, email: emailVal,
+          passwordHash: req.password ? await bcrypt.hash(req.password, BCRYPT_COST) : null,
           nationalId: `ET-EMP-${id.slice(4)}`, role: req.role, departmentId: req.departmentId,
-          counterNumber: null, address: addressVal, isActive: true,
+          // Staff accounts are created by the administrator, who vouches for the address.
+          counterNumber: null, address: addressVal, isActive: true, emailVerified: true, authProvider: "password",
         })
         .catch((err) => {
-          throw isDuplicateKey(err) ? new ConflictError("phone, email or national ID already registered") : err;
+          throw isDuplicateKey(err) ? new ConflictError("email or national ID already registered") : err;
         });
       events?.publish("staff.created", id, {
         id,
         fullName: req.fullName,
         email: emailVal,
-        phone: phoneVal,
         role: roleLabel(req.role),
         roleCode: req.role,
         departmentId: req.departmentId,
         serviceIds: req.serviceIds || [],
         isActive: true,
+        invitationPending: !req.password,
       });
-      return id;
+      let invitation = null;
+      if (!req.password) {
+        // The account exists either way; when the email cannot be sent the admin can resend it.
+        try {
+          invitation = await invitations.send(await users.findById(id));
+        } catch (err) {
+          invitation = { sentTo: emailVal, failed: true, reason: err.message };
+        }
+      }
+      return { id, invitation };
+    },
+
+    /** Emails a new invitation link to a staff account that has not chosen a password yet. */
+    async resendInvitation(id) {
+      const user = await users.findById(id);
+      if (!user || user.role === "CITIZEN") throw new NotFoundError();
+      return invitations.send(user);
     },
 
     /** Updates a staff account; returns updated summary. */
@@ -194,14 +217,12 @@ export function createStaffService({ events } = {}) {
         throw new ValidationError().add("departmentId", "Department does not exist.");
       }
       await checkOfficerServices(req, { required: false });
-      const phoneVal = req.phone || "";
-      const emailVal = req.email || (phoneVal ? `${phoneVal.replace(/\D/g, "")}@woreda.gov.et` : "");
+      const emailVal = req.email;
       const passwordHash = req.password ? await bcrypt.hash(req.password, BCRYPT_COST) : null;
       const addressVal = req.serviceIds !== undefined ? (req.serviceIds && req.serviceIds.length > 0 ? JSON.stringify({ serviceIds: req.serviceIds }) : null) : undefined;
       const updated = await users
         .updateStaff(id, {
           fullName: req.fullName,
-          phone: phoneVal,
           email: emailVal,
           passwordHash,
           role: req.role,
@@ -209,7 +230,7 @@ export function createStaffService({ events } = {}) {
           ...(addressVal !== undefined ? { address: addressVal } : {}),
         })
         .catch((err) => {
-          throw isDuplicateKey(err) ? new ConflictError("phone or email already registered") : err;
+          throw isDuplicateKey(err) ? new ConflictError("email already registered") : err;
         });
       if (!updated) throw new NotFoundError();
       const u = await users.findById(id);
@@ -217,13 +238,13 @@ export function createStaffService({ events } = {}) {
         id: u.id,
         fullName: u.fullName,
         email: u.email,
-        phone: u.phone,
         role: roleLabel(u.role),
         roleCode: u.role,
         departmentId: u.departmentId,
         departmentName: u.departmentName,
         serviceIds: parseStaffServices(u.address),
         isActive: u.isActive,
+        invitationPending: !u.passwordHash,
         createdAt: u.createdAt,
       };
       events?.publish("staff.updated", id, staffSummary);

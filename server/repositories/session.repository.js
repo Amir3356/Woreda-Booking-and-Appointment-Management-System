@@ -11,8 +11,18 @@ export async function revokeToken(jti, ttlSeconds) {
   await query("DELETE FROM revoked_tokens WHERE expires_at < now()");
 }
 
-export async function isRevoked(jti) {
-  return Boolean(await one("SELECT 1 FROM revoked_tokens WHERE jti = $1 AND expires_at > now()", [jti]));
+/**
+ * True when the token was revoked (sign-out) or issued before the account's last password reset.
+ * userId / issuedAt (JWT sub / iat, seconds) are optional.
+ */
+export async function isRevoked(jti, userId = null, issuedAt = null) {
+  const row = await one(
+    `SELECT EXISTS (SELECT 1 FROM revoked_tokens WHERE jti = $1 AND expires_at > now())
+         OR EXISTS (SELECT 1 FROM users WHERE id = $2 AND sessions_valid_after IS NOT NULL
+                      AND sessions_valid_after > to_timestamp($3)) AS revoked`,
+    [jti || "", userId, issuedAt ?? 0],
+  );
+  return Boolean(row?.revoked);
 }
 
 /** Failed attempts for email within the current window. */

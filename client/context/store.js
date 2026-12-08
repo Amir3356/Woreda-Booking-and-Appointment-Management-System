@@ -2,17 +2,12 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import {
-  calculateAvailableSlots,
-  currentClockTime,
-  setJwtCookie,
-  clearJwtCookie,
-  createJwtToken,
-  getUserFromJwtCookie,
-} from "@/services";
-import { serviceApi, departmentApi, scheduleApi, appointmentApi, queueApi } from "@/api";
-import { http, tokenStorage } from "@/api/httpClient";
-import { normalizeEthiopianPhone } from "@/utils";
+import { calculateAvailableSlots, currentClockTime } from "@/services";
+import { serviceApi, departmentApi, scheduleApi, appointmentApi, queueApi, authApi } from "@/api";
+
+/** Account fields that must never be kept in the browser. */
+const withoutSecrets = ({ password: _p, passwordHash: _ph, token: _t, phone: _phone, ...rest } = {}) => rest;
+const emailKey = (v) => String(v || "").trim().toLowerCase();
 
 /** The server's reason for a refused change ("conflict: …" -> "…"), as a sentence. */
 function conflictReason(err, fallback) {
@@ -61,21 +56,17 @@ let appointmentLoadSeq = 0;
 export const useStore = create(
   persist(
     (set, get) => ({
-      // Current Authenticated User (Resolved from JWT in Browser Cookie)
-      currentUser: getUserFromJwtCookie([], [], []),
-      setCurrentUser: (user, customToken = null) => {
-        if (user) {
-          const token = customToken || user.token || createJwtToken(user);
-          setJwtCookie(token);
-          tokenStorage.set(token);
-        } else {
-          // Revokes a token issued by auth-service (real admin login).
-          http.post("/auth/logout").catch(() => {});
-          clearJwtCookie();
-          tokenStorage.clear();
+      // The signed-in user's profile, as the server returned it (POST /auth/login, /auth/verify-email,
+      // /auth/google, GET /auth/me). The access token is an HTTP-only cookie the browser sends itself;
+      // it is never stored here. App.jsx re-checks a restored profile with GET /auth/me.
+      currentUser: null,
+      setCurrentUser: (user) => {
+        if (!user) {
+          // Revokes the token on the server and clears the cookie.
+          authApi.logout().catch(() => {});
         }
         set({
-          currentUser: user,
+          currentUser: user ? withoutSecrets(user) : null,
           appointments: [],
           queue: user ? get().queue : [],
           appointmentError: null,
@@ -86,8 +77,8 @@ export const useStore = create(
           action: user ? "USER_LOGIN" : "USER_LOGOUT",
           entity: "Auth",
           details: user
-            ? `User authenticated via JWT in Browser Cookie (${user.role})`
-            : "User signed out and removed JWT Cookie",
+            ? `User signed in (${user.role})`
+            : "User signed out",
         });
       },
 
@@ -178,7 +169,7 @@ export const useStore = create(
         const newCitizen = {
           id: citizen.id || `cit-${Date.now()}`,
           fullName: citizen.fullName?.trim() || "Citizen",
-          phone: citizen.phone?.trim() || "",
+          email: emailKey(citizen.email),
           locations: citizen.locations || citizen.location || "Addis Ababa",
           woreda: citizen.woreda || "Woreda 03",
           kebele: citizen.kebele || "Kebele 03",
@@ -191,7 +182,7 @@ export const useStore = create(
           try {
             const raw = window.localStorage.getItem("woreda_registered_citizens");
             const existing = raw ? JSON.parse(raw) : [];
-            const filtered = existing.filter((c) => c.phone !== newCitizen.phone && c.id !== newCitizen.id);
+            const filtered = existing.filter((c) => c.email !== newCitizen.email && c.id !== newCitizen.id);
             window.localStorage.setItem("woreda_registered_citizens", JSON.stringify([newCitizen, ...filtered]));
           } catch {
             // ignore
@@ -200,7 +191,7 @@ export const useStore = create(
 
         set((state) => {
           const current = state.registeredCitizens || [];
-          const filtered = current.filter((c) => c.phone !== newCitizen.phone && c.id !== newCitizen.id);
+          const filtered = current.filter((c) => c.email !== newCitizen.email && c.id !== newCitizen.id);
           return { registeredCitizens: [newCitizen, ...filtered] };
         });
 
@@ -208,8 +199,8 @@ export const useStore = create(
           userName: newCitizen.fullName,
           userRole: "CITIZEN",
           action: "CITIZEN_REGISTRATION",
-          entity: newCitizen.phone,
-          details: `New citizen registered: ${newCitizen.fullName} (${newCitizen.phone})`,
+          entity: newCitizen.email,
+          details: `New citizen registered: ${newCitizen.fullName} (${newCitizen.email})`,
         });
       },
 
@@ -217,16 +208,11 @@ export const useStore = create(
       provisionedAccounts: [],
       addProvisionedAccount: (acc) => {
         const cleanEmail = (acc.email || "").trim().toLowerCase();
-        const cleanPhone = (acc.phone || "").trim();
         const role = (acc.role === "Central Administrator" || acc.role === "Admin") ? "ADMIN" : "OFFICER";
-        const cleanPassword = (acc.password || "").trim() || "Password@123";
         const newAccount = {
           id: acc.id || `staff-${Date.now()}`,
           fullName: (acc.fullName || "").trim(),
-          phone: cleanPhone || (acc.phone || ""),
           email: (acc.email || "").trim(),
-          password: cleanPassword,
-          passwordHash: acc.passwordHash || null,
           role: acc.role || "Department Officer",
           departmentId: acc.departmentId || null,
           serviceIds: acc.serviceIds || [],
@@ -235,14 +221,7 @@ export const useStore = create(
           createdAt: new Date().toISOString(),
         };
 
-        const matchesAcc = (a) => {
-          const aEmail = (a.email || "").trim().toLowerCase();
-          const aPhone = a.phone ? normalizeEthiopianPhone(a.phone) : "";
-          const targetPhone = cleanPhone ? normalizeEthiopianPhone(cleanPhone) : "";
-          if (targetPhone && aPhone && aPhone === targetPhone) return true;
-          if (cleanEmail && aEmail && aEmail === cleanEmail) return true;
-          return false;
-        };
+        const matchesAcc = (a) => Boolean(cleanEmail) && emailKey(a.email) === cleanEmail;
 
         if (typeof window !== "undefined" && window.localStorage) {
           try {
@@ -277,9 +256,7 @@ export const useStore = create(
             updatedUsers[userIndex] = {
               ...updatedUsers[userIndex],
               fullName: newAccount.fullName,
-              phone: newAccount.phone || updatedUsers[userIndex].phone || "",
               email: newAccount.email,
-              password: cleanPassword,
               role,
               departmentId: role === "OFFICER" ? (newAccount.departmentId || matchedDept?.id || null) : null,
               serviceIds: Array.isArray(newAccount.serviceIds) ? newAccount.serviceIds : [],
@@ -294,9 +271,7 @@ export const useStore = create(
             updatedUsers.push({
               id: newAccount.id || `usr-prov-${Date.now()}`,
               fullName: newAccount.fullName,
-              phone: newAccount.phone || "",
               email: newAccount.email,
-              password: cleanPassword,
               nationalId: `ET-${role.slice(0, 3)}-${Math.floor(1000 + Math.random() * 9000)}`,
               role,
               departmentId: role === "OFFICER" ? (newAccount.departmentId || matchedDept?.id || null) : null,
@@ -322,24 +297,15 @@ export const useStore = create(
           userName: get().currentUser?.fullName || "Admin",
           userRole: "ADMIN",
           action: "PROVISION_ACCOUNT",
-          entity: newAccount.phone || newAccount.email,
+          entity: newAccount.email,
           details: `Provisioned account for ${newAccount.fullName} as ${newAccount.role}`,
         });
       },
       updateProvisionedAccount: (originalKey, updatedAcc) => {
         const cleanKey = (originalKey || "").trim().toLowerCase();
-        const cleanPhone = (updatedAcc.phone || "").trim();
         const role = (updatedAcc.role === "Central Administrator" || updatedAcc.role === "Admin") ? "ADMIN" : "OFFICER";
-        const cleanPassword = (updatedAcc.password || "").trim() || "Password@123";
 
-        const matchesKey = (a) => {
-          const aEmail = (a.email || "").trim().toLowerCase();
-          const aPhone = a.phone ? normalizeEthiopianPhone(a.phone) : "";
-          const targetKey = cleanKey ? normalizeEthiopianPhone(cleanKey) : "";
-          if (targetKey && aPhone && aPhone === targetKey) return true;
-          if (cleanKey && aEmail && aEmail === cleanKey) return true;
-          return false;
-        };
+        const matchesKey = (a) => Boolean(cleanKey) && emailKey(a.email) === cleanKey;
 
         if (typeof window !== "undefined" && window.localStorage) {
           try {
@@ -347,9 +313,7 @@ export const useStore = create(
             const list = rawBackup ? JSON.parse(rawBackup) : [];
             const filtered = list.filter((a) => !matchesKey(a));
             const savedAcc = {
-              ...updatedAcc,
-              phone: cleanPhone || updatedAcc.phone || "",
-              password: cleanPassword,
+              ...withoutSecrets(updatedAcc),
               isProvisioned: true,
             };
             window.localStorage.setItem("woreda_provisioned_accounts", JSON.stringify([savedAcc, ...filtered]));
@@ -363,12 +327,9 @@ export const useStore = create(
           const updatedAccounts = currentList.map((a) =>
             matchesKey(a)
               ? {
-                  ...updatedAcc,
+                  ...withoutSecrets(updatedAcc),
                   fullName: (updatedAcc.fullName || "").trim(),
-                  phone: cleanPhone || (updatedAcc.phone || a.phone || "").trim(),
                   email: (updatedAcc.email || "").trim(),
-                  password: cleanPassword,
-                  passwordHash: updatedAcc.passwordHash || null,
                   departmentId: updatedAcc.departmentId || null,
                   serviceIds: Array.isArray(updatedAcc.serviceIds) ? updatedAcc.serviceIds : (a.serviceIds || []),
                   isProvisioned: true,
@@ -387,9 +348,7 @@ export const useStore = create(
             updatedUsers[userIdx] = {
               ...updatedUsers[userIdx],
               fullName: (updatedAcc.fullName || "").trim(),
-              phone: cleanPhone || (updatedAcc.phone || updatedUsers[userIdx].phone || "").trim(),
               email: (updatedAcc.email || "").trim(),
-              password: cleanPassword,
               role,
               departmentId: role === "OFFICER" ? (updatedAcc.departmentId || matchedDept?.id || null) : null,
               serviceIds: Array.isArray(updatedAcc.serviceIds) ? updatedAcc.serviceIds : (updatedUsers[userIdx].serviceIds || []),
@@ -403,9 +362,7 @@ export const useStore = create(
             updatedUsers.push({
               id: updatedAcc.id || `usr-prov-${Date.now()}`,
               fullName: (updatedAcc.fullName || "").trim(),
-              phone: cleanPhone || "",
               email: (updatedAcc.email || "").trim(),
-              password: cleanPassword,
               nationalId: `ET-${role.slice(0, 3)}-${Math.floor(1000 + Math.random() * 9000)}`,
               role,
               departmentId: role === "OFFICER" ? (updatedAcc.departmentId || matchedDept?.id || null) : null,
@@ -446,20 +403,13 @@ export const useStore = create(
           userName: get().currentUser?.fullName || "Admin",
           userRole: "ADMIN",
           action: "UPDATE_PROVISIONED_ACCOUNT",
-          entity: updatedAcc.phone || updatedAcc.email,
+          entity: updatedAcc.email,
           details: `Updated provisioned account for ${updatedAcc.fullName}`,
         });
       },
       deleteProvisionedAccount: (keyToDelete) => {
         const cleanKey = (keyToDelete || "").trim().toLowerCase();
-        const matchesKey = (a) => {
-          const aEmail = (a.email || "").trim().toLowerCase();
-          const aPhone = a.phone ? normalizeEthiopianPhone(a.phone) : "";
-          const targetKey = cleanKey ? normalizeEthiopianPhone(cleanKey) : "";
-          if (targetKey && aPhone && aPhone === targetKey) return true;
-          if (cleanKey && aEmail && aEmail === cleanKey) return true;
-          return false;
-        };
+        const matchesKey = (a) => Boolean(cleanKey) && emailKey(a.email) === cleanKey;
 
         if (typeof window !== "undefined" && window.localStorage) {
           try {
@@ -559,9 +509,9 @@ export const useStore = create(
             const rawList = Array.isArray(data) ? data : [];
             list = rawList.filter((a) => {
               if (currentUser?.id && a.citizenId && a.citizenId !== currentUser.id) return false;
-              const aPhone = (a.citizenPhone || a.phone || "").replace(/\D/g, "");
-              const uPhone = (currentUser?.phone || "").replace(/\D/g, "");
-              if (aPhone && uPhone && aPhone !== uPhone && !aPhone.endsWith(uPhone) && !uPhone.endsWith(aPhone)) return false;
+              const aEmail = emailKey(a.citizenEmail);
+              const uEmail = emailKey(currentUser?.email);
+              if (aEmail && uEmail && aEmail !== uEmail) return false;
               return true;
             });
           } else if (role === "OFFICER" || role === "ADMIN") {
@@ -594,7 +544,7 @@ export const useStore = create(
       bookAppointment: async (bookingData) => {
         const { data } = await appointmentApi.book({
           citizenName: bookingData.citizenName,
-          citizenPhone: bookingData.citizenPhone,
+          citizenEmail: bookingData.citizenEmail || undefined,
           departmentId: bookingData.departmentId,
           serviceId: bookingData.serviceId,
           date: bookingData.date,
@@ -837,13 +787,11 @@ export const useStore = create(
     {
       name: "woreda-booking-storage",
       partialize: (state) => {
-        const safeCurrentUser = state.currentUser
-          ? (({ password: _p, passwordHash: _ph, ...rest }) => rest)(state.currentUser)
-          : null;
+        const safeCurrentUser = state.currentUser ? withoutSecrets(state.currentUser) : null;
         return {
           currentUser: safeCurrentUser,
-          users: state.users,
-          provisionedAccounts: state.provisionedAccounts,
+          users: (state.users || []).map(withoutSecrets),
+          provisionedAccounts: (state.provisionedAccounts || []).map(withoutSecrets),
           registeredCitizens: state.registeredCitizens,
           queue: state.queue,
           notifications: state.notifications,
@@ -864,13 +812,10 @@ export const useStore = create(
           const emailKey = (a.email || "").trim().toLowerCase();
           if (!emailKey) return;
           if (a.role === "Central Administrator" || a.role === "Admin" || a.role === "ADMIN" || a.id === "usr-admin") return;
-          const resolvedPassword = (a.password || "").trim() || "Password@123";
-
           provMap.set(emailKey, {
-            ...a,
+            ...withoutSecrets(a),
             fullName: (a.fullName || "").trim(),
             email: (a.email || "").trim(),
-            password: resolvedPassword,
             role: a.role || "Department Officer",
             departmentId: a.departmentId || null,
             isProvisioned: true,
@@ -880,7 +825,7 @@ export const useStore = create(
 
         const cleanedProvisioned = Array.from(provMap.values());
         const cleanedQueue = safePersisted.queue || [];
-        const cleanedUsers = safePersisted.users || [];
+        const cleanedUsers = (safePersisted.users || []).map(withoutSecrets);
 
         // Synchronize provisioned accounts into users so both stores stay aligned
         const usersByEmail = new Map(
@@ -888,15 +833,14 @@ export const useStore = create(
         );
         cleanedProvisioned.forEach((prov) => {
           const provEmail = (prov.email || "").trim().toLowerCase();
-          const provPhone = prov.phone ? normalizeEthiopianPhone(prov.phone) : "";
-          if (!provEmail && !provPhone) return;
+          if (!provEmail) return;
           const isOfficer = prov.role !== "Central Administrator" && prov.role !== "Admin" && prov.role !== "ADMIN";
           const role = isOfficer ? "OFFICER" : "ADMIN";
           const dept = currentDepartments.find((d) => d.id === prov.departmentId || d.name === prov.role) || currentDepartments[0];
-          const existing = (provEmail && usersByEmail.get(provEmail)) || (provPhone ? cleanedUsers.find((u) => u.phone && normalizeEthiopianPhone(u.phone) === provPhone) : null);
+          const existing = usersByEmail.get(provEmail);
 
           if (existing) {
-            existing.password = prov.password || existing.password || "Password@123";
+            delete existing.password;
             existing.role = role;
             existing.departmentId = isOfficer ? (prov.departmentId || null) : null;
             existing.departmentName = isOfficer
@@ -905,13 +849,11 @@ export const useStore = create(
             existing.isActive = prov.isActive !== false;
             existing.isProvisioned = true;
           } else {
-            const userIdentifier = provEmail || (provPhone ? `${provPhone.replace(/\D/g, "")}@woreda.gov.et` : `usr-${Date.now()}`);
+            const userIdentifier = provEmail;
             const newUser = {
               id: prov.id || `usr-prov-${userIdentifier.replace(/[^a-z0-9]/g, "")}`,
               fullName: prov.fullName,
               email: prov.email || userIdentifier,
-              password: prov.password || "Password@123",
-              phone: prov.phone || "",
               nationalId: prov.nationalId || `ET-${role.slice(0, 3)}-${Math.floor(1000 + Math.random() * 9000)}`,
               role,
               departmentId: isOfficer ? (prov.departmentId || null) : null,
@@ -928,26 +870,13 @@ export const useStore = create(
           }
         });
 
-        // Resolve authenticated user from JWT storage and persisted state (never auto-expires on idle)
-        const cookieUser = getUserFromJwtCookie(
-          cleanedUsers,
-          currentDepartments,
-          cleanedProvisioned
-        );
-        let restoredUser = null;
-        if (persistedUser === null && cookieUser === null) {
-          restoredUser = null;
-        } else if (currentState.currentUser?.id) {
-          restoredUser =
-            cookieUser && cookieUser.id === currentState.currentUser.id
-              ? { ...cookieUser, ...currentState.currentUser }
-              : currentState.currentUser;
-        } else {
-          restoredUser =
-            cookieUser && persistedUser && persistedUser.id === cookieUser.id
-              ? { ...cookieUser, ...persistedUser }
-              : persistedUser || cookieUser || null;
-        }
+        // The saved profile only says who was signed in; App.jsx confirms it with GET /auth/me
+        // (the HTTP-only cookie) and signs out when the server no longer accepts the session.
+        const restoredUser = currentState.currentUser?.id
+          ? currentState.currentUser
+          : persistedUser?.id && persistedUser?.role
+            ? withoutSecrets(persistedUser)
+            : null;
         return {
           ...currentState,
           ...safePersisted,
@@ -967,6 +896,19 @@ export const useStore = create(
   )
 );
 
+
+// Older versions kept staff passwords and a client-made token in localStorage: remove them.
+if (typeof window !== "undefined") {
+  try {
+    window.localStorage?.removeItem("woreda_jwt_token");
+    for (const key of ["woreda_provisioned_accounts", "woreda_registered_citizens"]) {
+      const raw = window.localStorage?.getItem(key);
+      if (raw) window.localStorage.setItem(key, JSON.stringify((JSON.parse(raw) || []).map(withoutSecrets)));
+    }
+  } catch {
+    // ignore unreadable or full storage
+  }
+}
 
 // Keep open tabs in sync: when another tab saves the store (for example an Admin adding a
 // service), reload it here. Without this, a tab opened earlier keeps its old copy in memory

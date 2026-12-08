@@ -59,6 +59,20 @@ export class ForbiddenError extends AppError {
   }
 }
 
+/** 403 when a citizen signs in before verifying their email address; details carry the email. */
+export class EmailNotVerifiedError extends AppError {
+  constructor(email) {
+    super(403, "EMAIL_NOT_VERIFIED", "Verify your email address: enter the code we sent to your inbox.", [{ field: "email", issue: email }]);
+  }
+}
+
+/** 503 when an outside service (SMTP, Google) is unavailable or not configured. */
+export class ServiceUnavailableError extends AppError {
+  constructor(detail) {
+    super(503, "SERVICE_UNAVAILABLE", `service unavailable: ${detail}`);
+  }
+}
+
 export class TooManyAttemptsError extends AppError {
   constructor(detail) {
     super(429, "TOO_MANY_ATTEMPTS", `too many attempts: ${detail}`);

@@ -10,7 +10,6 @@ import {
   Search,
   Printer,
   Users,
-  Building2,
   Clock,
   Phone,
   Mail,
@@ -68,19 +67,9 @@ const FEATURES = [
 ];
 
 const STEPS = [
-  { title: "Create an account", text: "Sign up as a citizen with your name and Ethiopian phone number." },
+  { title: "Create an account", text: "Sign up with your name, email address and a password." },
   { title: "Book a service", text: "Pick the department, the service and a time that suits you." },
   { title: "Get served", text: "Arrive at your time, take your token and be served at the desk." },
-];
-
-// Shown until the departments are loaded from the server.
-const FALLBACK_DEPARTMENTS = [
-  "Kebele Administration & Vital Events",
-  "Land Administration & Cadastre",
-  "Trade, Industry & Enterprise",
-  "Revenue & Tax Administration",
-  "Social Welfare & Labor",
-  "Health Office",
 ];
 
 // The hero plays these one after another, then starts again.
@@ -159,7 +148,6 @@ function HeroVideos() {
 
 export default function LandingPage() {
   const currentUser = useStore((state) => state.currentUser);
-  const departments = useStore((state) => state.departments);
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -170,10 +158,6 @@ export default function LandingPage() {
   }, []);
 
   const portalPath = currentUser?.role ? PORTAL_PATHS[currentUser.role] : null;
-  const departmentNames = (departments || [])
-    .filter((d) => d && d.name && d.isActive !== false)
-    .map((d) => d.name);
-  const shownDepartments = departmentNames.length ? departmentNames : FALLBACK_DEPARTMENTS;
 
 
   return (
@@ -246,9 +230,9 @@ export default function LandingPage() {
         {/* ===================== OUR SERVICES ===================== */}
         <section id="services" className="lp-section">
           <div className="lp-container">
-            <div className="lp-section-head">
-              <span className="lp-eyebrow">Our Services</span>
-              <h2 className="lp-section-title">Everything you need to get served on time</h2>
+            <div className="lp-section-head lp-section-head--center">
+              <span className="lp-eyebrow lp-eyebrow--dark">Our Services</span>
+              <h2 className="lp-section-title lp-section-title--sm">Everything you need to get served on time</h2>
             </div>
             <div className="lp-feature-grid">
               {FEATURES.map(({ icon: Icon, title, text }) => (
@@ -267,9 +251,9 @@ export default function LandingPage() {
         {/* ===================== HOW IT WORKS ===================== */}
         <section id="how-it-works" className="lp-section lp-section--white">
           <div className="lp-container">
-            <div className="lp-section-head">
-              <span className="lp-eyebrow">How It Works</span>
-              <h2 className="lp-section-title">Three steps from home to the desk</h2>
+            <div className="lp-section-head lp-section-head--center">
+              <span className="lp-eyebrow lp-eyebrow--dark">How It Works</span>
+              <h2 className="lp-section-title lp-section-title--sm">Three steps from home to the desk</h2>
             </div>
             <ol className="lp-steps">
               {STEPS.map((s, i) => (
@@ -282,47 +266,6 @@ export default function LandingPage() {
             </ol>
           </div>
         </section>
-
-        {/* ===================== DEPARTMENTS ===================== */}
-        <section id="departments" className="lp-section">
-          <div className="lp-container">
-            <div className="lp-section-head">
-              <span className="lp-eyebrow">Departments</span>
-              <h2 className="lp-section-title">Book with any Woreda department</h2>
-            </div>
-            <ul className="lp-dept-grid">
-              {shownDepartments.map((name) => (
-                <li key={name} className="lp-dept">
-                  <Building2 aria-hidden="true" />
-                  <span>{name}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-
-        {/* ===================== CTA ===================== */}
-        {!portalPath && (
-          <section className="lp-cta-wrap">
-            <div className="lp-container">
-              <div className="lp-cta">
-                <div>
-                  <h2>Ready to book your first appointment?</h2>
-                  <p>Create a citizen account in under a minute.</p>
-                </div>
-                <div className="lp-cta-actions">
-                  <Link href="/signup" className="lp-btn lp-btn--amber lp-btn--lg">
-                    Sign Up
-                    <ArrowRight aria-hidden="true" />
-                  </Link>
-                  <Link href="/login" className="lp-btn lp-btn--outline-light lp-btn--lg">
-                    Sign In
-                  </Link>
-                </div>
-              </div>
-            </div>
-          </section>
-        )}
       </main>
 
       {/* ===================== FOOTER ===================== */}

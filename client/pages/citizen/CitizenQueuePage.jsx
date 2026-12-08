@@ -139,12 +139,12 @@ export default function CitizenQueuePage() {
       if (payload?.event === "appointment.completed" || payload?.status === "COMPLETED") {
         const targetAptId = payload?.entityId || payload?.appointmentId;
         const cId = currentUser?.id;
-        const cPhone = (currentUser?.phone || "").replace(/\D/g, "");
-        const eventPhone = (payload?.citizenPhone || "").replace(/\D/g, "");
+        const cEmail = (currentUser?.email || "").trim().toLowerCase();
+        const eventEmail = (payload?.citizenEmail || "").trim().toLowerCase();
 
         const isMine =
           (cId && payload?.citizenId && payload.citizenId === cId) ||
-          (cPhone && eventPhone && (cPhone === eventPhone || cPhone.endsWith(eventPhone) || eventPhone.endsWith(cPhone))) ||
+          (cEmail && eventEmail && cEmail === eventEmail) ||
           (targetAptId && citizenAppointmentsRef.current.some((a) => a.id === targetAptId || a.referenceNumber === payload?.referenceNumber));
 
         if (isMine && targetAptId && !notifiedCompletedRef.current.has(targetAptId)) {
@@ -168,7 +168,7 @@ export default function CitizenQueuePage() {
       clearInterval(interval);
       offs.forEach((off) => off());
     };
-  }, [load, loadAppointments, currentUser?.id, currentUser?.phone, notifyServiceCompleted]);
+  }, [load, loadAppointments, currentUser?.id, currentUser?.email, notifyServiceCompleted]);
 
   const queue = state.data?.queue || [];
   const notCheckedIn = state.data?.notCheckedIn || [];
@@ -177,9 +177,9 @@ export default function CitizenQueuePage() {
   const citizenAppointments = (appointments || []).filter((apt) => {
     if (!currentUser) return false;
     if (currentUser.id && apt.citizenId && apt.citizenId !== currentUser.id) return false;
-    const aptPhone = (apt.citizenPhone || apt.phone || "").replace(/\D/g, "");
-    const userPhone = (currentUser.phone || "").replace(/\D/g, "");
-    if (aptPhone && userPhone && aptPhone !== userPhone && !aptPhone.endsWith(userPhone) && !userPhone.endsWith(aptPhone)) return false;
+    const aptEmail = (apt.citizenEmail || "").trim().toLowerCase();
+    const userEmail = (currentUser.email || "").trim().toLowerCase();
+    if (aptEmail && userEmail && aptEmail !== userEmail) return false;
     return true;
   });
 
@@ -316,7 +316,11 @@ export default function CitizenQueuePage() {
   const rawRows = combinedRows
     .filter((row) => {
       if (currentUser?.id && row.citizenId && row.citizenId !== currentUser.id) return false;
-      if (currentUser?.phone && row.citizenPhone && row.citizenPhone !== currentUser.phone) return false;
+      if (
+        currentUser?.email &&
+        row.citizenEmail &&
+        row.citizenEmail.toLowerCase() !== currentUser.email.toLowerCase()
+      ) return false;
       return true;
     })
     .map((row) => {

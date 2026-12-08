@@ -1,29 +1,16 @@
 import { useStore } from "@/context";
 import { User, LogOut, ChevronDown } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
-import { useRouter, usePathname } from "@/hooks";
-import EthiopianFlag from "./EthiopianFlag";
+import { useRouter } from "@/hooks";
 
 export default function RoleSwitcher() {
   const router = useRouter();
-  const pathname = usePathname();
   const { currentUser, setCurrentUser } = useStore();
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef(null);
 
-  const isAdmin = pathname?.startsWith("/admin");
-  const isOfficer = pathname?.startsWith("/officer");
-
-  // Ensure appropriate display user per portal section
-  let activeUser = currentUser;
-  if (isAdmin && (!currentUser || currentUser?.role !== "ADMIN")) {
-    activeUser = {
-      fullName: "Amir Siraj",
-      phone: "+251938617803",
-      email: "amirsiraj1995@gmail.com",
-      role: "ADMIN",
-    };
-  }
+  // Always the account the server signed in (never a stand-in identity).
+  const activeUser = currentUser;
 
   // The role as shown in Admin > Account Provision (Role column): a department officer's role is
   // their department; the administrator is "Admin".
@@ -91,14 +78,11 @@ export default function RoleSwitcher() {
                 <p className="text-[11px] text-slate-600 mt-0.5" style={{ overflowWrap: "anywhere" }}>
                   <span className="font-semibold text-slate-800">Role:</span> {roleLabel}
                 </p>
-                <p className="text-[11px] text-slate-500 truncate font-mono flex items-center gap-1.5 mt-0.5">
-                  <EthiopianFlag className="w-3.5 h-2.5 shrink-0 shadow-2xs" />
-                  <span>
-                    {activeUser?.phone ||
-                      currentUser?.phone ||
-                      (activeUser?.role === "ADMIN" ? "+251938617803" : "")}
-                  </span>
-                </p>
+                {activeUser?.email && (
+                  <p className="text-[11px] text-slate-500 truncate mt-0.5" title={activeUser.email}>
+                    {activeUser.email}
+                  </p>
+                )}
               </div>
             </div>
           </div>

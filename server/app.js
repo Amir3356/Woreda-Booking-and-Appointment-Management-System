@@ -9,13 +9,16 @@ import { requestId } from "./middleware/requestId.js";
 import { requestLogger } from "./middleware/requestLogger.js";
 import cors from "cors";
 import { allowedOrigins, corsOptions } from "./config/cors.js";
-import { rateLimit } from "./middleware/rateLimit.js";
+import { AUTH_RATE_LIMITS, rateLimit } from "./middleware/rateLimit.js";
 import { authenticate, AUTH_COOKIE_NAME } from "./middleware/jwt.js";
 import { csrfProtection } from "./middleware/csrf.js";
 import { errorHandler, notFound } from "./middleware/errorHandler.js";
 import { createRealtimeService } from "./services/realtime.service.js";
 import { createEventService } from "./services/event.service.js";
 import { createAuthService } from "./services/auth.service.js";
+import { createMailService } from "./services/mail.service.js";
+import { createInvitationService } from "./services/invitation.service.js";
+import { PUBLIC_AUTH_PATHS } from "./routes/auth.routes.js";
 import { createProfileService } from "./services/profile.service.js";
 import { createStaffService } from "./services/staff.service.js";
 import { createSettingsService } from "./services/settings.service.js";
@@ -42,11 +45,28 @@ import { createAuditController } from "./controllers/audit.controller.js";
 import { createHealthController } from "./controllers/health.controller.js";
 import { createRoutes } from "./routes/index.js";
 
-export function createApp() {
+/** deps.mailService replaces the SMTP mailer (tests capture the emailed codes with it). */
+export function createApp(deps = {}) {
   // Services
   const realtimeService = createRealtimeService({ allowedOrigins, logger });
   const events = createEventService({ realtimeService, logger });
-  const authService = createAuthService({ jwtSecret: config.jwtSecret, logger, events });
+  const mailService = deps.mailService ?? createMailService({ smtp: config.smtp, logger, isProduction: config.isProduction });
+  // Staff invitations; without SMTP in development the admin is also shown the link.
+  const invitationService = createInvitationService({
+    mail: mailService,
+    appUrl: config.appUrl,
+    exposeLinks: !config.isProduction,
+  });
+  const authService = createAuthService({
+    invitations: invitationService,
+    appUrl: config.appUrl,
+    jwtSecret: config.jwtSecret,
+    jwtExpiresIn: config.jwtExpiresIn,
+    googleClientId: config.googleClientId,
+    mail: mailService,
+    logger,
+    events,
+  });
   const auditService = createAuditService({ logger, events });
   const appointmentService = createAppointmentService({ events, audit: auditService });
 
@@ -55,7 +75,7 @@ export function createApp() {
     health: createHealthController(),
     auth: createAuthController(authService),
     profile: createProfileController(createProfileService()),
-    staff: createStaffController(createStaffService({ events })),
+    staff: createStaffController(createStaffService({ events, invitations: invitationService })),
     settings: createSettingsController(createSettingsService()),
     department: createDepartmentController(createDepartmentService({ events })),
     publicService: createPublicServiceController(createPublicServiceService({ events })),
@@ -71,6 +91,7 @@ export function createApp() {
   };
 
   const app = express();
+  if (config.trustProxy) app.set("trust proxy", /^\d+$/.test(config.trustProxy) ? Number(config.trustProxy) : config.trustProxy);
   app.disable("x-powered-by");
   app.disable("etag");
   app.set("query parser", "simple");
@@ -83,10 +104,14 @@ export function createApp() {
   app.use(cookieParser(config.cookieSecret));
   if (config.rateLimitEnabled) {
     app.use("/api/v1", rateLimit({ ratePerSecond: 5, burst: 50 }));
-    app.use(["/api/v1/auth/login", "/api/v1/auth/register"], rateLimit({ ratePerSecond: 20 / 60, burst: 10 }));
+    // Each public auth route has its own, stricter per-IP budget (middleware/rateLimit.js).
+    for (const path of PUBLIC_AUTH_PATHS) {
+      const limit = AUTH_RATE_LIMITS[path];
+      if (limit) app.use(`/api/v1${path}`, rateLimit(limit));
+    }
   }
   app.use(express.json({ limit: "1mb" }));
-  app.use(authenticate(config.jwtSecret, (jti) => authService.isRevoked(jti)));
+  app.use(authenticate(config.jwtSecret, (jti, claims) => authService.isRevoked(jti, claims)));
   app.use(csrfProtection({ allowedOrigins, isProduction: config.isProduction, authCookieName: AUTH_COOKIE_NAME }));
   app.use(createRoutes(controllers));
   app.use(notFound);

@@ -2,15 +2,14 @@
 import { z } from "zod";
 import { ACTIONS } from "../models/auditLog.model.js";
 import {
-  bookingDate, dateString, nullableText, optionalText, pageQuery, phone, queryInt, queryRequired, queryText, queryUpper, requiredText, timeSlot,
+  bookingDate, dateString, nullableText, optionalEmail, optionalText, pageQuery, queryInt, queryRequired, queryText, queryUpper, requiredText, timeSlot,
 } from "./common.js";
 
 export const bookSchema = z.object({
-  // Optional: a citizen's booking always uses the full name and phone number of their account
+  // Optional: a citizen's booking always uses the full name and email address of their account
   // (given at sign-up); staff booking on someone's behalf may send them.
   citizenName: requiredText("Citizen name is required (min 3 characters).", 3).optional(),
-  citizenPhone: phone.optional(),
-  citizenEmail: nullableText.optional(),
+  citizenEmail: optionalEmail.optional(),
   departmentId: optionalText, // taken from the service
   serviceId: requiredText("Service is required."),
   date: bookingDate(),
@@ -35,7 +34,7 @@ export const rescheduleSchema = z.object({
   reason: optionalText,
 });
 
-export const trackQuery = z.object({ ref: queryRequired("Reference number or phone is required.") });
+export const trackQuery = z.object({ ref: queryRequired("Reference number or email address is required.") });
 
 export const myAppointmentsQuery = z.object({ tab: queryUpper, search: queryText });
 

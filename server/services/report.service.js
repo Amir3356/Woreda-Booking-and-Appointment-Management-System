@@ -62,10 +62,10 @@ export function createReportService({ appointmentService }) {
     /** GET /reports/geographical: real-time geographical analytics aggregated across citizens and appointments. */
     async geographical(caller) {
       const citizens = await rows(
-        "SELECT id, full_name, phone, address, is_active, created_at FROM users WHERE role = 'CITIZEN'"
+        "SELECT id, full_name, email, address, is_active, created_at FROM users WHERE role = 'CITIZEN'"
       );
       const allAppointments = await rows(
-        `SELECT a.id, a.reference_number, a.citizen_id, a.citizen_name, a.citizen_phone,
+        `SELECT a.id, a.reference_number, a.citizen_id, a.citizen_name, a.citizen_email,
                 a.department_id, a.service_id, a.date, a.time_slot, a.status,
                 u.address
          FROM appointments a

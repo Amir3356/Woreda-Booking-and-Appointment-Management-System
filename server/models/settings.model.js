@@ -1,12 +1,12 @@
 // Table "system_settings": a single row, id 'primary'.
 
-/** system_settings row -> API shape (reception_phone is exposed as emergencyPhone). */
+/** system_settings row -> API shape (reception_email is exposed as receptionEmail). */
 export function fromRow(r) {
   return {
     woredaName: r.woreda_name,
     cityRegion: r.city_region,
     hotline: r.hotline,
-    emergencyPhone: r.reception_phone,
+    receptionEmail: r.reception_email,
     smsGatewayActive: r.sms_gateway_active,
     autoApproveBookings: r.auto_approve_bookings,
     advanceBookingDays: r.advance_booking_days,

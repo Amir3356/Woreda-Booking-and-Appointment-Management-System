@@ -28,7 +28,7 @@ test("Staff Validations - staffListQuery accepts custom cursor, pageSize, and se
 test("Staff Validations - updateStaffSchema allows blank password to keep existing password", () => {
   const result = updateStaffSchema.safeParse({
     fullName: "Bekele Tadesse",
-    phone: "+251911234567",
+    email: "Bekele.Tadesse@Woreda.gov.et",
     password: "",
     role: "Department Officer",
     departmentId: "dept-123",
@@ -36,6 +36,7 @@ test("Staff Validations - updateStaffSchema allows blank password to keep existi
 
   assert.equal(result.success, true);
   assert.equal(result.data.password, "");
+  assert.equal(result.data.email, "bekele.tadesse@woreda.gov.et", "email is lower-cased");
   assert.equal(result.data.role, "OFFICER");
   assert.equal(result.data.departmentId, "dept-123");
 });
@@ -72,3 +73,11 @@ test("Cursor Pagination - cursorMeta computes prev/next cursors accurately for 4
   });
 });
 
+
+test("Staff Validations - a staff account needs a valid email address (no phone number)", async () => {
+  const { provisionSchema } = await import("../validations/user.validation.js");
+  const base = { fullName: "Abebe Kebede", password: "abc", role: "Admin" };
+  assert.equal(provisionSchema.safeParse({ ...base, phone: "+251911223344" }).success, false, "phone alone is not enough");
+  assert.equal(provisionSchema.safeParse({ ...base, email: "not-an-email" }).success, false);
+  assert.equal(provisionSchema.safeParse({ ...base, email: "abebe@woreda.gov.et" }).success, true);
+});

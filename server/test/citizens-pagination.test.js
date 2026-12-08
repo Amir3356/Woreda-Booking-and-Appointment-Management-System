@@ -83,7 +83,7 @@ test("Cursor Pagination - cursorMeta computes prev/next cursors accurately for 5
 test("Staff Validations - provisionSchema allows any character password without 8-char minimum restriction", () => {
   const result = provisionSchema.safeParse({
     fullName: "Abebe Kebede",
-    phone: "+251911223344",
+    email: "abebe.kebede@woreda.gov.et",
     password: "abc",
     role: "Department Officer",
     departmentId: "dept-1",

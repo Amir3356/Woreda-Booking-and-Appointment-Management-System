@@ -380,12 +380,24 @@ html:has(.landing) {
   margin-bottom: 2.75rem;
 }
 
+.lp-section-head--center {
+  margin-left: auto;
+  margin-right: auto;
+  text-align: center;
+}
+
 .lp-eyebrow {
+  display: inline-block;
   font-size: 0.75rem;
   font-weight: 800;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--lp-green-600);
+}
+
+.lp-section-head--center .lp-eyebrow {
+  font-size: clamp(1rem, 1.6vw, 1.25rem);
+  letter-spacing: 0.12em;
 }
 
 .lp-section-title {
@@ -395,6 +407,19 @@ html:has(.landing) {
   font-weight: 800;
   letter-spacing: -0.02em;
   color: var(--lp-ink);
+}
+
+/* Services section: black label and a smaller heading */
+.lp-eyebrow--dark {
+  color: #000000;
+}
+
+.lp-section-title--sm {
+  font-size: clamp(1.3rem, 2.2vw, 1.65rem);
+}
+
+.lp-section-title--xs {
+  font-size: clamp(1rem, 1.5vw, 1.25rem);
 }
 
 /* About */

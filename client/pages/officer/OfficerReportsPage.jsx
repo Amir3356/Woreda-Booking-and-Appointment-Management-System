@@ -134,7 +134,7 @@ export default function OfficerReportsPage() {
                     <td className="px-5 py-3.5 font-mono font-bold text-slate-900">{apt.referenceNumber}</td>
                     <td className="px-5 py-3.5 font-medium text-slate-800">
                       <div>{apt.citizenName}</div>
-                      <span className="text-[10px] text-slate-400">{apt.citizenPhone}</span>
+                      <span className="text-[10px] text-slate-400">{apt.citizenEmail}</span>
                     </td>
                     <td className="px-5 py-3.5 text-slate-600">{apt.serviceName}</td>
                     <td className="px-5 py-3.5 text-slate-600">{apt.timeSlot}</td>

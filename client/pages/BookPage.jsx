@@ -58,7 +58,7 @@ function BookingContent() {
   const [selectedTimeSlot, setSelectedTimeSlot] = useState("");
 
   const [citizenName, setCitizenName] = useState(currentUser?.fullName || "");
-  const [citizenPhone, setCitizenPhone] = useState(currentUser?.phone || "+251 9");
+  const [citizenEmail, setCitizenEmail] = useState(currentUser?.email || "");
   const [citizenAddress, setCitizenAddress] = useState(currentUser?.address || "");
   const [citizenNotes, setCitizenNotes] = useState("");
   const [agreementChecked, setAgreementChecked] = useState(false);
@@ -228,8 +228,8 @@ function BookingContent() {
       }
       setStep(6);
     } else if (step === 6) {
-      if (!citizenName.trim() || !citizenPhone.trim()) {
-        const msg = "Full name and verified phone number are mandatory.";
+      if (!citizenName.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(citizenEmail.trim())) {
+        const msg = "Full name and a valid email address are required.";
         setErrorMsg(msg);
         toast.error(msg, { duration: 6000 });
         return;
@@ -254,7 +254,7 @@ function BookingContent() {
     try {
       const newApt = await bookAppointment({
         citizenName,
-        citizenPhone,
+        citizenEmail: citizenEmail.trim(),
         citizenNotes,
         departmentId: selectedDepartment.id,
         departmentName: selectedDepartment.name,
@@ -790,13 +790,14 @@ function BookingContent() {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Phone Number (SMS Notifications) *
+                    Email Address *
                   </label>
                   <input
-                    type="tel"
-                    value={citizenPhone}
-                    onChange={(e) => setCitizenPhone(e.target.value)}
-                    placeholder="+251 9XX XXX XXX"
+                    type="email"
+                    autoComplete="email"
+                    value={citizenEmail}
+                    onChange={(e) => setCitizenEmail(e.target.value)}
+                    placeholder="e.g. bekele@example.com"
                     className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-xs font-medium focus:ring-2 focus:ring-blue-600 focus:outline-none"
                   />
                 </div>
@@ -896,8 +897,8 @@ function BookingContent() {
                     <p className="text-slate-500 text-[11px]">{citizenAddress}</p>
                   </div>
                   <div>
-                    <span className="text-slate-400 block font-medium">Contact Phone</span>
-                    <p className="font-bold text-slate-800">{citizenPhone}</p>
+                    <span className="text-slate-400 block font-medium">Email</span>
+                    <p className="font-bold text-slate-800 break-all">{citizenEmail}</p>
                   </div>
                 </div>
               </div>

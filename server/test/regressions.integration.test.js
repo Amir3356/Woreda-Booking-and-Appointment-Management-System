@@ -8,13 +8,14 @@
 //   1. An officer with assigned services can open the citizen directory (query used a missing column).
 //   2. A citizen's queue position works for afternoon slots such as "15:00 PM" (bad ::time cast).
 //   3. Appointment slips are only readable by the owner, in-scope staff and the admin.
+//   4. Email sign-up: the emailed code (captured by a stub mailer) verifies the account once.
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const DB_NAME = process.env.TEST_DB_NAME || "woreda_regression_test";
-const ADMIN = { email: "regression-admin@test.local", password: "Regression#2026", phone: "+251911000002" };
+const ADMIN = { email: "regression-admin@test.local", password: "Regression#2026" };
 
 // Must be set before config/ is imported (dotenv never overrides variables already set).
 Object.assign(process.env, {
@@ -24,7 +25,6 @@ Object.assign(process.env, {
   SEED_ADMIN_NAME: "Regression Admin",
   SEED_ADMIN_EMAIL: ADMIN.email,
   SEED_ADMIN_PASSWORD: ADMIN.password,
-  SEED_ADMIN_PHONE: ADMIN.phone,
 });
 
 const { config } = await import("../config/index.js");
@@ -50,12 +50,39 @@ let closeDatabase;
 let base;
 const ctx = {};
 
+/** Calls the API; token: sent as a Bearer token. The result's token is the one set in the HTTP-only cookie. */
 async function api(method, path, { token, body } = {}) {
   const headers = {};
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const res = await fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-  return { status: res.status, json: await res.json().catch(() => null) };
+  const cookie = res.headers.getSetCookie().find((c) => c.startsWith("woreda_token="));
+  const issued = cookie ? decodeURIComponent(cookie.slice("woreda_token=".length).split(";")[0]) : null;
+  return { status: res.status, json: await res.json().catch(() => null), token: issued || null };
+}
+
+// Stub mailer: keeps the last code emailed to each address instead of sending it.
+const sentCodes = new Map();
+const stubMail = {
+  configured: true,
+  send: async () => {},
+  sendVerificationCode: async ({ to, code }) => { sentCodes.set(to, code); },
+  sendStaffInvitation: async ({ to, link }) => { sentInvites.set(to, link); },
+  sendPasswordReset: async ({ to, link }) => { sentResets.set(to, link); },
+};
+const sentResets = new Map(); // email -> password reset link
+const sentInvites = new Map(); // staff email -> invitation link
+
+/** Registers a citizen with email + password and verifies the emailed code; returns the session token. */
+async function registerCitizen(fullName, email, password = "Citizen#123") {
+  const reg = await api("POST", "/auth/register", { body: { fullName, email, password } });
+  assert.equal(reg.status, 201, `register ${email}: ${JSON.stringify(reg.json)}`);
+  assert.equal(reg.token, null, "no session before the email is verified");
+  const verified = await api("POST", "/auth/verify-email", { body: { email, code: sentCodes.get(email) } });
+  assert.equal(verified.status, 200, `verify ${email}: ${JSON.stringify(verified.json)}`);
+  assert.ok(verified.token, "session cookie after verification");
+  assert.equal(verified.json.data.token, undefined, "token is not in the response body");
+  return verified.token;
 }
 
 function futureDate(days) {
@@ -72,7 +99,7 @@ before(async () => {
   });
   const { createApp } = await import("../app.js");
   ({ closeDatabase } = await import("../config/database.js"));
-  const built = createApp();
+  const built = createApp({ mailService: stubMail });
   realtime = built.realtimeService;
   server = built.app.listen(0);
   await new Promise((r) => server.once("listening", r));
@@ -80,11 +107,11 @@ before(async () => {
 
   const login = await api("POST", "/auth/login", { body: { email: ADMIN.email, password: ADMIN.password } });
   assert.equal(login.status, 200, "admin login");
-  ctx.admin = login.json.data.token;
+  ctx.admin = login.token;
 
   const dept = await api("POST", "/departments", {
     token: ctx.admin,
-    body: { name: "Regression Registry", code: "RGR", buildingRoom: "Block R, Room 1", contactPhone: "+251911000003" },
+    body: { name: "Regression Registry", code: "RGR", buildingRoom: "Block R, Room 1", contactEmail: "registry@woreda.gov.et" },
   });
   ctx.departmentId = dept.json.data.id;
   const svc = await api("POST", "/services", {
@@ -113,10 +140,10 @@ before(async () => {
       role: "Department Officer", departmentId: ctx.departmentId, serviceIds: [ctx.serviceId],
     },
   });
-  ctx.officer = (await api("POST", "/auth/login", { body: { email: "regression-officer@test.local", password: "Officer#123" } })).json.data.token;
+  ctx.officer = (await api("POST", "/auth/login", { body: { email: "regression-officer@test.local", password: "Officer#123" } })).token;
 
-  ctx.citizen = (await api("POST", "/auth/register", { body: { fullName: "Regression Citizen", phone: "+251911000004", password: "Citizen#123" } })).json.data.token;
-  ctx.otherCitizen = (await api("POST", "/auth/register", { body: { fullName: "Other Citizen", phone: "+251911000005", password: "Citizen#123" } })).json.data.token;
+  ctx.citizen = await registerCitizen("Regression Citizen", "regression-citizen@test.local");
+  ctx.otherCitizen = await registerCitizen("Other Citizen", "other-citizen@test.local");
 
   // An afternoon slot: stored as "15:00 PM" (24-hour clock with a suffix).
   const booked = await api("POST", "/appointments", {
@@ -165,11 +192,11 @@ test("appointment slip is only readable by its owner, in-scope staff and the adm
 
   const other = await api("GET", path, { token: ctx.otherCitizen });
   assert.equal(other.status, 403, "another citizen");
-  assert.ok(!JSON.stringify(other.json).includes("+251911000004"), "no phone number leaked");
+  assert.ok(!JSON.stringify(other.json).includes("regression-citizen@test.local"), "no email address leaked");
 
   const anonymous = await api("GET", path);
   assert.equal(anonymous.status, 401, "anonymous");
-  assert.ok(!JSON.stringify(anonymous.json).includes("+251911000004"), "no phone number leaked");
+  assert.ok(!JSON.stringify(anonymous.json).includes("regression-citizen@test.local"), "no email address leaked");
 });
 
 test("audit log records citizen requests/cancellations and officer decisions exactly once", { skip }, async () => {
@@ -248,7 +275,7 @@ test("audit log records citizen requests/cancellations and officer decisions exa
 test("a department officer must be assigned at least one service of their own department", { skip }, async () => {
   const other = await api("POST", "/departments", {
     token: ctx.admin,
-    body: { name: "Other Office", code: "OTH", buildingRoom: "Block O", contactPhone: "+251911000006" },
+    body: { name: "Other Office", code: "OTH", buildingRoom: "Block O", contactEmail: "other-office@woreda.gov.et" },
   });
   const otherService = await api("POST", "/services", {
     token: ctx.admin,
@@ -415,7 +442,7 @@ test("audit log: keyset cursor pages of 5, stable while new entries arrive", { s
 
 test("/queue/me: people ahead / behind count other bookings on the same date by time", { skip }, async () => {
   const date = futureDate(25);
-  const third = (await api("POST", "/auth/register", { body: { fullName: "Third Citizen", phone: "+251911000007", password: "Citizen#123" } })).json.data.token;
+  const third = await registerCitizen("Third Citizen", "third-citizen@test.local");
   const book = async (token, timeSlot) => {
     const r = await api("POST", "/appointments", { token, body: { serviceId: ctx.serviceId, date, timeSlot } });
     assert.equal(r.status, 201, JSON.stringify(r.json));
@@ -528,4 +555,199 @@ test("a citizen can cancel an approved appointment, up to the cancellation cutof
   } finally {
     await setCutoff(settingsNow.cancellationCutoffHours ?? 4);
   }
+});
+
+test("email sign-up: OTP is required, single use, limited, and later sign-ins need only the password", { skip }, async () => {
+  const email = "otp-citizen@test.local";
+  const reg = await api("POST", "/auth/register", { body: { fullName: "Otp Citizen", email: "  OTP-Citizen@Test.local ", password: "Citizen#123" } });
+  assert.equal(reg.status, 201, JSON.stringify(reg.json));
+  assert.equal(reg.json.data.email, email, "email is trimmed and lower-cased");
+  assert.equal(reg.json.data.pendingVerification, true);
+  const code = sentCodes.get(email);
+  assert.match(code, /^\d{6}$/);
+
+  // Unverified: the password alone does not open a session.
+  const early = await api("POST", "/auth/login", { body: { email, password: "Citizen#123" } });
+  assert.equal(early.status, 403);
+  assert.equal(early.json.error.code, "EMAIL_NOT_VERIFIED");
+  assert.equal(early.token, null);
+
+  // Resend is limited to one code a minute.
+  const resend = await api("POST", "/auth/resend-code", { body: { email } });
+  assert.equal(resend.status, 429, JSON.stringify(resend.json));
+
+  // Wrong codes count; the right one still works within the limit.
+  const wrong = code === "000000" ? "111111" : "000000";
+  const bad = await api("POST", "/auth/verify-email", { body: { email, code: wrong } });
+  assert.equal(bad.status, 401);
+  assert.match(bad.json.message, /attempts left/);
+
+  const ok = await api("POST", "/auth/verify-email", { body: { email, code } });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  assert.ok(ok.token);
+  assert.equal(ok.json.data.user.emailVerified, true);
+
+  // The code cannot be used again.
+  const reuse = await api("POST", "/auth/verify-email", { body: { email, code } });
+  assert.equal(reuse.status, 409, JSON.stringify(reuse.json));
+
+  // From now on the password is enough, and the email cannot be registered again.
+  const login = await api("POST", "/auth/login", { body: { email: "OTP-citizen@test.local", password: "Citizen#123" } });
+  assert.equal(login.status, 200, JSON.stringify(login.json));
+  assert.ok(login.token);
+  const again = await api("POST", "/auth/register", { body: { fullName: "Otp Citizen", email, password: "Citizen#123" } });
+  assert.equal(again.status, 409);
+
+  // A booking carries the account's email address.
+  const booked = await api("POST", "/appointments", { token: login.token, body: { serviceId: ctx.serviceId, date: futureDate(21), timeSlot: "10:00 AM" } });
+  assert.equal(booked.status, 201, JSON.stringify(booked.json));
+  assert.equal(booked.json.data.citizenEmail, email);
+});
+
+test("five wrong codes withdraw the code", { skip }, async () => {
+  const email = "locked-otp@test.local";
+  await api("POST", "/auth/register", { body: { fullName: "Locked Otp", email, password: "Citizen#123" } });
+  const code = sentCodes.get(email);
+  const wrong = code === "000000" ? "111111" : "000000";
+  const statuses = [];
+  for (let i = 0; i < 5; i++) statuses.push((await api("POST", "/auth/verify-email", { body: { email, code: wrong } })).status);
+  assert.deepEqual(statuses, [401, 401, 401, 401, 429]);
+  const late = await api("POST", "/auth/verify-email", { body: { email, code } });
+  assert.equal(late.status, 401, "the right code no longer works once withdrawn");
+});
+
+test("Google sign-in is refused when no Google client ID is configured", { skip: skip || (config.googleClientId ? "Google client ID is configured" : false) }, async () => {
+  const r = await api("POST", "/auth/google", { body: { credential: "x".repeat(40) } });
+  assert.equal(r.status, 503, JSON.stringify(r.json));
+});
+
+test("staff invitation: admin creates staff without a password, the emailed link sets it once and signs in", { skip }, async () => {
+  const email = "invited-officer@test.local";
+  const created = await api("POST", "/admin/users/provision", {
+    token: ctx.admin,
+    body: { fullName: "Invited Officer", email, role: "Department Officer", departmentId: ctx.departmentId, serviceIds: [ctx.serviceId] },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  assert.equal(created.json.data.invitation.sentTo, email);
+  assert.match(created.json.message, /invitation link was sent/);
+
+  const link = sentInvites.get(email);
+  assert.match(link, /\/accept-invite\?token=[A-Za-z0-9_-]{43}$/);
+  const token = new URL(link).searchParams.get("token");
+
+  // Not usable before the password is chosen; the staff list shows the invitation as pending.
+  const early = await api("POST", "/auth/login", { body: { email, password: "anything-1" } });
+  assert.equal(early.status, 401);
+  assert.match(early.json.message, /not activated yet/);
+  const list = await api("GET", `/admin/users?search=${encodeURIComponent(email)}`, { token: ctx.admin });
+  assert.equal(list.json.data.find((u) => u.email === email)?.invitationPending, true);
+
+  // The link shows whose account it is.
+  const info = await api("GET", `/auth/invitation?token=${token}`);
+  assert.equal(info.status, 200, JSON.stringify(info.json));
+  assert.equal(info.json.data.email, email);
+  assert.equal(info.json.data.role, "OFFICER");
+  assert.equal(info.json.data.departmentName, "Regression Registry");
+
+  // Weak password refused; a good one activates the account and signs in (cookie, OFFICER).
+  const weak = await api("POST", "/auth/accept-invitation", { body: { token, password: "short" } });
+  assert.equal(weak.status, 422);
+  const accepted = await api("POST", "/auth/accept-invitation", { body: { token, password: "Officer#456" } });
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.json));
+  assert.ok(accepted.token, "session cookie");
+  assert.equal(accepted.json.data.user.role, "OFFICER");
+  assert.equal(accepted.json.data.token, undefined, "no token in the body");
+  const me = await api("GET", "/auth/me", { token: accepted.token });
+  assert.equal(me.json.data.email, email);
+
+  // Single use; and now the password works for normal login.
+  const again = await api("POST", "/auth/accept-invitation", { body: { token, password: "Another#789" } });
+  assert.equal(again.status, 404);
+  assert.equal((await api("GET", `/auth/invitation?token=${token}`)).status, 404);
+  const login = await api("POST", "/auth/login", { body: { email, password: "Officer#456" } });
+  assert.equal(login.status, 200);
+  const resend = await api("POST", `/admin/users/${created.json.data.id}/invitation`, { token: ctx.admin });
+  assert.equal(resend.status, 409, "an activated account gets no new invitation");
+});
+
+test("staff invitation: resending withdraws the earlier link", { skip }, async () => {
+  const email = "resend-officer@test.local";
+  const created = await api("POST", "/admin/users/provision", {
+    token: ctx.admin,
+    body: { fullName: "Resend Officer", email, role: "Department Officer", departmentId: ctx.departmentId, serviceIds: [ctx.serviceId] },
+  });
+  const first = new URL(sentInvites.get(email)).searchParams.get("token");
+  const resend = await api("POST", `/admin/users/${created.json.data.id}/invitation`, { token: ctx.admin });
+  assert.equal(resend.status, 200, JSON.stringify(resend.json));
+  const second = new URL(sentInvites.get(email)).searchParams.get("token");
+  assert.notEqual(first, second);
+  assert.equal((await api("GET", `/auth/invitation?token=${first}`)).status, 404, "old link withdrawn");
+  assert.equal((await api("GET", `/auth/invitation?token=${second}`)).status, 200);
+  assert.equal((await api("POST", `/admin/users/${created.json.data.id}/invitation`, { token: ctx.officer })).status, 403, "only the admin");
+});
+
+test("forgot password: generic answer, single-use link, other sessions end, new password works", { skip }, async () => {
+  const email = "forgetful-citizen@test.local";
+  const oldSession = await registerCitizen("Forgetful Citizen", email, "Citizen#123");
+  await new Promise((r) => setTimeout(r, 1100)); // sessions are cut off by the second
+
+  // Same answer for an unknown email, and nothing is sent.
+  const unknown = await api("POST", "/auth/forgot-password", { body: { email: "nobody@test.local" } });
+  const known = await api("POST", "/auth/forgot-password", { body: { email: " Forgetful-Citizen@test.local" } });
+  assert.equal(unknown.status, 200, JSON.stringify(unknown.json));
+  assert.equal(known.status, 200, JSON.stringify(known.json));
+  assert.equal(unknown.json.message, known.json.message);
+  assert.equal(sentResets.has("nobody@test.local"), false);
+
+  const link = sentResets.get(email);
+  assert.match(link, /\/reset-password\?token=[A-Za-z0-9_-]{43}$/);
+  const token = new URL(link).searchParams.get("token");
+
+  // A second request within the minute sends nothing new (same answer).
+  sentResets.delete(email);
+  assert.equal((await api("POST", "/auth/forgot-password", { body: { email } })).status, 200);
+  assert.equal(sentResets.has(email), false);
+
+  const info = await api("GET", `/auth/reset-password?token=${token}`);
+  assert.equal(info.status, 200, JSON.stringify(info.json));
+  assert.equal(info.json.data.fullName, "Forgetful Citizen");
+  assert.equal((await api("GET", `/auth/reset-password?token=${"x".repeat(43)}`)).status, 404);
+
+  const weak = await api("POST", "/auth/reset-password", { body: { token, password: "short" } });
+  assert.equal(weak.status, 422);
+  const reset = await api("POST", "/auth/reset-password", { body: { token, password: "Renewed#456" } });
+  assert.equal(reset.status, 200, JSON.stringify(reset.json));
+  assert.ok(reset.token, "signed in");
+  assert.equal(reset.json.data.user.email, email);
+
+  // The new session works, the old one is ended, the link is used up, only the new password works.
+  assert.equal((await api("GET", "/auth/me", { token: reset.token })).status, 200);
+  assert.equal((await api("GET", "/auth/me", { token: oldSession })).status, 401);
+  assert.equal((await api("POST", "/auth/reset-password", { body: { token, password: "Another#789" } })).status, 404);
+  assert.equal((await api("POST", "/auth/login", { body: { email, password: "Citizen#123" } })).status, 401);
+  assert.equal((await api("POST", "/auth/login", { body: { email, password: "Renewed#456" } })).status, 200);
+});
+
+test("forgot password: invited staff without a password get no reset link", { skip }, async () => {
+  const email = "pending-reset@test.local";
+  await api("POST", "/admin/users/provision", {
+    token: ctx.admin,
+    body: { fullName: "Pending Reset", email, role: "Department Officer", departmentId: ctx.departmentId, serviceIds: [ctx.serviceId] },
+  });
+  const r = await api("POST", "/auth/forgot-password", { body: { email } });
+  assert.equal(r.status, 200);
+  assert.equal(sentResets.has(email), false);
+});
+
+test("forgot password: an active department officer can reset and lands back as OFFICER", { skip }, async () => {
+  const email = "regression-officer@test.local";
+  assert.equal((await api("POST", "/auth/forgot-password", { body: { email } })).status, 200);
+  const token = new URL(sentResets.get(email)).searchParams.get("token");
+  const reset = await api("POST", "/auth/reset-password", { body: { token, password: "Officer#789" } });
+  assert.equal(reset.status, 200, JSON.stringify(reset.json));
+  assert.equal(reset.json.data.user.role, "OFFICER");
+  assert.equal(reset.json.data.user.departmentId, ctx.departmentId);
+  const login = await api("POST", "/auth/login", { body: { email, password: "Officer#789" } });
+  assert.equal(login.status, 200);
+  ctx.officer = login.token; // the old officer session ended with the reset
 });

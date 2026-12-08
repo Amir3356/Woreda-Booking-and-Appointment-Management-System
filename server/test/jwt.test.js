@@ -149,3 +149,20 @@ test("JWT Middleware - verifyJwtToken passes through already authenticated reque
     });
   });
 });
+
+test("JWT - tokens expire after JWT_EXPIRES_IN and carry no phone number", async () => {
+  const { verifyToken, toSeconds } = await import("../utils/token.js");
+  const user = { id: "user-3", fullName: "Expiring User", role: "CITIZEN", phone: "+251911000000" };
+  const fresh = issueToken(TEST_SECRET, user, { expiresIn: "1h" });
+  const claims = verifyToken(TEST_SECRET, fresh);
+  assert.equal(claims.exp - claims.iat, 3600);
+  assert.equal(claims.phone, undefined);
+
+  const old = issueToken(TEST_SECRET, user, { expiresIn: 60, now: Date.now() - 2 * 60 * 1000 });
+  assert.equal(verifyToken(TEST_SECRET, old), null, "expired token is rejected");
+
+  assert.equal(toSeconds("7d"), 7 * 86400);
+  assert.equal(toSeconds("15m"), 900);
+  assert.equal(toSeconds("3600"), 3600);
+  assert.equal(toSeconds("nonsense"), 7 * 86400, "invalid value falls back to 7 days");
+});

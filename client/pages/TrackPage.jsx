@@ -39,8 +39,8 @@ function TrackContent() {
     setSearched(true);
     const found = appointments.find(
       (a) =>
-        a.referenceNumber.toLowerCase() === cleanTerm ||
-        a.citizenPhone.replace(/\s+/g, "").includes(cleanTerm.replace(/\s+/g, ""))
+        (a.referenceNumber || "").toLowerCase() === cleanTerm ||
+        (a.citizenEmail || "").toLowerCase() === cleanTerm
     );
     setResult(found || null);
   };
@@ -108,7 +108,7 @@ function TrackContent() {
             Track Your Appointment Status
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Enter your booking reference code or registered phone number to view live status.
+            Enter your booking reference code or registered email address to view live status.
           </p>
         </div>
 
@@ -121,7 +121,7 @@ function TrackContent() {
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="e.g. WRD-20261101-001 or +251 911 889900"
+                placeholder="e.g. WRD-20261101-001 or name@example.com"
                 className="w-full pl-11 pr-4 py-3 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent font-medium"
               />
             </div>
@@ -142,7 +142,7 @@ function TrackContent() {
                 <AlertCircle className="w-10 h-10 text-amber-500 mx-auto mb-3" />
                 <h3 className="text-base font-bold text-slate-900">No Booking Record Found</h3>
                 <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                  Please verify your reference number format (e.g., <code className="font-mono">WRD-YYYYMMDD-XXX</code>) or try searching by your registered phone number.
+                  Please verify your reference number format (e.g., <code className="font-mono">WRD-YYYYMMDD-XXX</code>) or try searching by your registered email address.
                 </p>
               </div>
             ) : (
@@ -232,8 +232,8 @@ function TrackContent() {
                         </p>
                       </div>
                       <div>
-                        <span className="text-slate-400 block font-medium">Contact Phone</span>
-                        <p className="font-medium text-slate-800">{result.citizenPhone}</p>
+                        <span className="text-slate-400 block font-medium">Email</span>
+                        <p className="font-medium text-slate-800 break-all">{result.citizenEmail || "—"}</p>
                       </div>
                       {result.officerNotes && (
                         <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200">

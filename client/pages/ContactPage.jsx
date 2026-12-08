@@ -7,7 +7,7 @@ import { Phone, Mail, MapPin, Clock, Send, CheckCircle2 } from "lucide-react";
 export default function ContactPage() {
   const { departments = [] } = useStore();
   const [submitted, setSubmitted] = useState(false);
-  const [form, setForm] = useState({ name: "", phone: "", message: "", category: "General Inquiry" });
+  const [form, setForm] = useState({ name: "", email: "", message: "", category: "General Inquiry" });
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -77,20 +77,28 @@ export default function ContactPage() {
             {/* Department Desk Contacts */}
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3 text-xs">
               <h3 className="font-bold text-slate-900 text-sm border-b border-slate-100 pb-2">
-                Department Direct Lines
+                Department Contact Emails
               </h3>
               <div className="space-y-2">
                 {departments.length === 0 ? (
-                  <p className="text-slate-400 text-[11px] italic">No department lines configured yet.</p>
+                  <p className="text-slate-400 text-[11px] italic">No department emails configured yet.</p>
                 ) : (
                   departments.map((dept) => (
                     <div key={dept.id} className="flex items-center justify-between text-slate-600 gap-2">
                       <span className="font-medium truncate max-w-[130px]" title={dept.name}>
                         {dept.name}
                       </span>
-                      <span className="font-mono text-[10px] text-blue-700 shrink-0 font-semibold">
-                        {dept.contactPhone}
-                      </span>
+                      {dept.contactEmail ? (
+                        <a
+                          href={`mailto:${dept.contactEmail}`}
+                          className="text-[10px] text-blue-700 font-semibold truncate min-w-0 hover:underline"
+                          title={dept.contactEmail}
+                        >
+                          {dept.contactEmail}
+                        </a>
+                      ) : (
+                        <span className="text-[10px] text-slate-400 shrink-0">Not set</span>
+                      )}
                     </div>
                   ))
                 )}
@@ -137,13 +145,14 @@ export default function ContactPage() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">Phone Number *</label>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Email Address *</label>
                       <input
-                        type="tel"
+                        type="email"
                         required
-                        value={form.phone}
-                        onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                        placeholder="+251 9XX XXX XXX"
+                        autoComplete="email"
+                        value={form.email}
+                        onChange={(e) => setForm({ ...form, email: e.target.value })}
+                        placeholder="you@example.com"
                         className="w-full px-3 py-2 border rounded-lg text-xs"
                       />
                     </div>

@@ -52,7 +52,7 @@ export default function AdminAppointmentsPage() {
     const matchesSearch =
       a.referenceNumber.toLowerCase().includes(search.toLowerCase()) ||
       a.citizenName.toLowerCase().includes(search.toLowerCase()) ||
-      a.citizenPhone.includes(search);
+      (a.citizenEmail || "").toLowerCase().includes(search.toLowerCase());
     const matchesStatus =
       statusFilter === "ALL"
         ? true
@@ -164,7 +164,7 @@ export default function AdminAppointmentsPage() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search ref, citizen, phone..."
+            placeholder="Search ref, citizen, email..."
             className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-none"
           />
         </div>
@@ -257,7 +257,7 @@ export default function AdminAppointmentsPage() {
                       {/* Citizen Name */}
                       <td className="px-5 py-3.5 font-medium text-slate-900">
                         <div className="font-bold text-slate-900">{apt.citizenName}</div>
-                        <span className="text-[10px] text-slate-400 font-normal">{apt.citizenPhone}</span>
+                        <span className="text-[10px] text-slate-400 font-normal">{apt.citizenEmail}</span>
                       </td>
 
                       {/* Department */}

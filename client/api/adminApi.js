@@ -2,6 +2,8 @@ import { http, request } from "./httpClient";
 
 // Modules 9–11: staff provisioning, reports, municipal settings
 export const staffApi = {
+  /** Emails a new invitation link to a staff account that has not set its password yet. */
+  resendInvitation: (id) => http.post(`/admin/users/${encodeURIComponent(id)}/invitation`),
   list: ({ search = "", role = "ALL", departmentId = "ALL", cursor = 0, pageSize = 4 } = {}) =>
     http.get("/admin/users", {
       search: search?.trim() || undefined,

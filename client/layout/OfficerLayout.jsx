@@ -1,28 +1,15 @@
 import { Outlet, Navigate } from "react-router-dom";
 import { useStore } from "@/context";
-import { getJwtCookie, parseJwtToken } from "@/services";
 import DashboardSidebar from "./DashboardSidebar";
 import DashboardHeader from "./DashboardHeader";
 
 export default function OfficerLayout({ children }) {
   const { currentUser } = useStore();
-  const token = getJwtCookie();
-  const claims = parseJwtToken(token);
 
-  // Enforce valid JWT in browser cookie with OFFICER role
-  const isOfficerClaim =
-    claims?.role === "OFFICER" ||
-    claims?.role === "Department Officer" ||
-    (Boolean(claims?.role) && claims.role !== "ADMIN" && claims.role !== "CITIZEN");
-  const isOfficerUser =
-    currentUser?.role === "OFFICER" ||
-    currentUser?.role === "Department Officer" ||
-    (Boolean(currentUser?.role) && currentUser.role !== "ADMIN" && currentUser.role !== "CITIZEN");
-
-  // Allow access if valid officer JWT cookie claim exists or currentUser is an officer
-  if (!isOfficerClaim && (!currentUser || !isOfficerUser)) {
-    return <Navigate to="/login" replace />;
-  }
+  // The signed-in user comes from the server (POST /auth/login, /auth/me); the access token itself is
+  // an HTTP-only cookie that the API checks on every request, so a user edited in the browser gains nothing.
+  const allowed = currentUser?.role === "OFFICER";
+  if (!allowed) return <Navigate to="/login" replace />;
 
   return (
     <div className="dashboard-shell min-h-screen flex bg-slate-100" style={{ backgroundColor: "#f1f5f9" }}>

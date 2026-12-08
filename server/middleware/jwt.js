@@ -51,7 +51,7 @@ export function extractToken(req) {
  *
  * @param {Object} [options]
  * @param {string} [options.secret] - JWT secret (defaults to config.jwtSecret)
- * @param {Function} [options.isRevoked] - Async function (jti) => Promise<boolean>
+ * @param {Function} [options.isRevoked] - Async function (jti, claims) => Promise<boolean>
  * @param {boolean} [options.optional=true] - If false, throws 401 Unauthorized when token is missing/invalid/revoked
  * @returns {import("express").RequestHandler}
  */
@@ -87,7 +87,7 @@ export function createJwtMiddleware({
       return next();
     }
 
-    const revoked = await isRevoked(claims.jti);
+    const revoked = await isRevoked(claims.jti, claims);
     if (revoked) {
       if (!optional) {
         return next(new UnauthorizedError("Token has been revoked."));
@@ -133,5 +133,10 @@ export function authenticate(secret = config.jwtSecret, isRevoked = async () => 
  */
 export function verifyJwtToken(req, res, next) {
   if (req.caller?.authenticated) return next();
+  // The app-wide authenticate() already ran and found no valid, unrevoked token: refuse. Checking
+  // the token again here would skip the revocation check (signed out, or older than a password reset).
+  if (req.caller) {
+    return next(new UnauthorizedError(extractToken(req) ? "Your session has ended. Please log in again." : "Missing bearer token."));
+  }
   return createJwtMiddleware({ optional: false })(req, res, next);
 }

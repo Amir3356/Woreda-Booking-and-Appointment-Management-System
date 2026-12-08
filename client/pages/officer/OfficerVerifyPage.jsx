@@ -98,7 +98,7 @@ export default function OfficerVerifyPage() {
             <div>
               <span className="text-slate-400 block font-medium">Citizen Full Name</span>
               <p className="font-bold text-slate-900 text-sm">{foundApt.citizenName}</p>
-              <p className="text-slate-500 mt-0.5">{foundApt.citizenPhone}</p>
+              <p className="text-slate-500 mt-0.5">{foundApt.citizenEmail}</p>
             </div>
             <div>
               <span className="text-slate-400 block font-medium">Requested Service</span>

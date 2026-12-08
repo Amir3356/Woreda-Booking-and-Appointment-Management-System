@@ -23,10 +23,10 @@ export async function findByIdForUpdate(id, client) {
 
 export async function create(a, client) {
   await query(
-    `INSERT INTO appointments (id, reference_number, citizen_id, citizen_name, citizen_phone,
+    `INSERT INTO appointments (id, reference_number, citizen_id, citizen_name, citizen_email,
        department_id, service_id, date, time_slot, status, citizen_notes)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-    [a.id, a.referenceNumber, a.citizenId, a.citizenName, a.citizenPhone,
+    [a.id, a.referenceNumber, a.citizenId, a.citizenName, a.citizenEmail,
       a.departmentId, a.serviceId, a.date, a.timeSlot, a.status, a.citizenNotes],
     client,
   );
@@ -132,10 +132,10 @@ export async function countDepartmentSlots(departmentId, date) {
   return Object.fromEntries(list.map((r) => [r.time_slot, r.n]));
 }
 
-/** Latest appointment whose reference number or citizen phone equals ref. */
-export async function findLatestByReferenceOrPhone(ref) {
+/** Latest appointment whose reference number equals ref, or whose citizen email equals ref (any case). */
+export async function findLatestByReferenceOrEmail(ref) {
   return fromRow(await one(
-    `${SELECT_WITH_NAMES} WHERE a.reference_number = $1 OR a.citizen_phone = $1 ORDER BY a.created_at DESC LIMIT 1`,
+    `${SELECT_WITH_NAMES} WHERE a.reference_number = $1 OR LOWER(a.citizen_email) = LOWER($1) ORDER BY a.created_at DESC LIMIT 1`,
     [ref],
   ));
 }
@@ -160,7 +160,7 @@ export async function findByCitizen({ citizenId, fromDate, statuses, search }) {
   return list.map(fromRow);
 }
 
-/** One page of the registry plus the total. date: exact date; afterDate: later dates; search: name, reference or phone. */
+/** One page of the registry plus the total. date: exact date; afterDate: later dates; search: name, reference or email. */
 export async function findPage({ departmentId, serviceId, serviceIds, status, date, afterDate, search }, { page, limit }) {
   const params = [];
   const where = [];
@@ -180,7 +180,7 @@ export async function findPage({ departmentId, serviceId, serviceIds, status, da
   if (status) add("a.status = ?", status);
   if (date !== undefined) add("a.date = ?", date);
   else if (afterDate !== undefined) add("a.date > ?", afterDate);
-  if (search) add("(a.citizen_name ILIKE ? OR a.reference_number ILIKE ? OR a.citizen_phone ILIKE ?)", containsPattern(search));
+  if (search) add("(a.citizen_name ILIKE ? OR a.reference_number ILIKE ? OR COALESCE(a.citizen_email, '') ILIKE ?)", containsPattern(search));
   const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const [{ total }] = await rows(
     `SELECT COUNT(*)::int AS total FROM appointments a ${clause}`, params,

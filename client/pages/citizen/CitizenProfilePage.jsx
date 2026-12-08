@@ -7,12 +7,11 @@ export default function CitizenProfilePage() {
 
   const [form, setForm] = useState({
     fullName: currentUser?.fullName || "",
-    phone: currentUser?.phone || "",
-    email: currentUser?.email || "",
     nationalId: currentUser?.nationalId || "",
     address: currentUser?.address || "",
   });
   const [saved, setSaved] = useState(false);
+  const isGoogleAccount = currentUser?.authProvider === "google";
 
   const handleSave = (e) => {
     e.preventDefault();
@@ -54,29 +53,23 @@ export default function CitizenProfilePage() {
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Verified Phone Number
-              </label>
-              <input
-                type="tel"
-                value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                className="w-full px-3 py-2 border rounded-lg text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Email Address
-              </label>
-              <input
-                type="email"
-                value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
-                className="w-full px-3 py-2 border rounded-lg text-xs"
-              />
-            </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Email Address
+            </label>
+            <input
+              type="email"
+              value={currentUser?.email || ""}
+              readOnly
+              aria-readonly="true"
+              className="w-full px-3 py-2 border rounded-lg text-xs bg-slate-50 text-slate-600 cursor-not-allowed"
+            />
+            {(isGoogleAccount || currentUser?.emailVerified) && (
+              <p className="text-[11px] text-emerald-700 mt-1 flex items-center gap-1">
+                <CheckCircle2 className="w-3 h-3" />
+                <span>{isGoogleAccount ? "Signed in with Google" : "Verified"}</span>
+              </p>
+            )}
           </div>
 
           <div>

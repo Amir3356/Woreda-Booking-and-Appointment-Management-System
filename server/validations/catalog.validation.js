@@ -1,13 +1,13 @@
 // Departments and public services.
 import { z } from "zod";
-import { optionalText, positiveInt, queryBoolean, queryText, requiredText } from "./common.js";
+import { email, optionalText, positiveInt, queryBoolean, queryText, requiredText } from "./common.js";
 
 export const departmentSchema = z.object({
   name: requiredText("Department name is required."),
   code: requiredText("Code is required (max 16 characters).").max(16, { error: "Code is required (max 16 characters)." }).toUpperCase(),
   description: optionalText,
   buildingRoom: requiredText("Building/room is required."),
-  contactPhone: requiredText("Contact phone is required."),
+  contactEmail: email,
   serviceIds: z.preprocess(
     (v) => (typeof v === "string" ? [v] : v == null ? [] : v),
     z.array(z.string().trim())

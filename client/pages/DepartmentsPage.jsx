@@ -3,7 +3,7 @@ import Footer from "@/layout/Footer";
 import { useStore } from "@/context";
 import Link from "@/components/ui/Link";
 import {
-  Phone,
+  Mail,
   MapPin,
   Clock,
   Calendar,
@@ -66,10 +66,14 @@ export default function DepartmentsPage() {
                         <MapPin className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                         <span>{dept.buildingRoom}</span>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <Phone className="w-4 h-4 text-blue-600 shrink-0" />
-                        <span>{dept.contactPhone}</span>
-                      </div>
+                      {dept.contactEmail && (
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Mail className="w-4 h-4 text-blue-600 shrink-0" />
+                          <a href={`mailto:${dept.contactEmail}`} className="truncate hover:text-blue-700 hover:underline">
+                            {dept.contactEmail}
+                          </a>
+                        </div>
+                      )}
                       <div className="flex items-center gap-2">
                         <Clock className="w-4 h-4 text-amber-600 shrink-0" />
                         <span>Mon – Fri: 08:30 – 17:30</span>

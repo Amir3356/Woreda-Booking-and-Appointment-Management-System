@@ -9,8 +9,10 @@ export function fromRow(r) {
     id: r.id,
     fullName: r.full_name,
     email: r.email,
-    phone: r.phone,
-    passwordHash: r.password_hash,
+    emailVerified: Boolean(r.email_verified),
+    authProvider: r.auth_provider ?? "password",
+    googleSub: r.google_sub ?? null,
+    passwordHash: r.password_hash ?? null,
     nationalId: r.national_id,
     role: r.role,
     departmentId: r.department_id ?? null,
@@ -23,10 +25,11 @@ export function fromRow(r) {
   };
 }
 
-/** API shape: no passwordHash; departmentName, counterNumber and address omitted when null. */
+/** API shape: no passwordHash or googleSub; departmentName, counterNumber and address omitted when null. */
 export function toJSON(u) {
   const out = {
-    id: u.id, fullName: u.fullName, email: u.email, phone: u.phone, nationalId: u.nationalId,
+    id: u.id, fullName: u.fullName, email: u.email, emailVerified: Boolean(u.emailVerified),
+    authProvider: u.authProvider ?? "password", nationalId: u.nationalId,
     role: u.role, departmentId: u.departmentId ?? null,
   };
   if (u.departmentName != null) out.departmentName = u.departmentName;

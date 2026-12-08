@@ -19,9 +19,9 @@ export default function AdminReportsPage() {
   const noShowRate = total > 0 ? Math.round((noShow / total) * 100) : 0;
 
   const handleExportCSV = () => {
-    const headers = ["ReferenceNumber,CitizenName,Phone,Department,Service,Date,TimeSlot,Status\n"];
+    const headers = ["ReferenceNumber,CitizenName,Email,Department,Service,Date,TimeSlot,Status\n"];
     const rows = appointments.map((a) =>
-      `"${a.referenceNumber}","${a.citizenName}","${a.citizenPhone}","${a.departmentName}","${a.serviceName}","${a.date}","${a.timeSlot}","${a.status}"`
+      `"${a.referenceNumber}","${a.citizenName}","${a.citizenEmail ?? ""}","${a.departmentName}","${a.serviceName}","${a.date}","${a.timeSlot}","${a.status}"`
     );
     const blob = new Blob([headers.concat(rows.join("\n"))], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
