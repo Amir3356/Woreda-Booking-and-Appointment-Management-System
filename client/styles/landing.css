@@ -414,6 +414,10 @@ html:has(.landing) {
   color: #000000;
 }
 
+.lp-section-head--center .lp-eyebrow--lg {
+  font-size: clamp(1.5rem, 2.6vw, 2rem);
+}
+
 .lp-section-title--sm {
   font-size: clamp(1.3rem, 2.2vw, 1.65rem);
 }

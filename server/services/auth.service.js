@@ -1,21 +1,17 @@
-// Registration, sign-in, email verification, Google sign-in, profile lookup and logout.
+// Registration, sign-in, email verification, password reset, staff invitations, profile lookup and logout.
 //
 // Citizens identify themselves by email address:
 //   - Email + password: the account is created unverified and a 6-digit code is emailed (SMTP).
 //     Entering the code verifies the email and signs the citizen in. Later sign-ins need only the
 //     password; a code is asked again only while the email is still unverified.
-//   - Continue with Google: Google has verified the email, so no code is asked. An unknown email gets
-//     a new citizen account; a known one is signed in (and linked to the Google account).
 // Every method ends in the same access JWT (utils/token.js), so authorization is identical.
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
-import bcrypt from "bcryptjs";
+import bcrypt from "../utils/password.js";
 import {
-  ConflictError, EmailNotVerifiedError, ForbiddenError, NotFoundError, ServiceUnavailableError,
-  TooManyAttemptsError, UnauthorizedError, isDuplicateKey,
+  ConflictError, EmailNotVerifiedError, NotFoundError, TooManyAttemptsError, UnauthorizedError, isDuplicateKey,
 } from "../utils/errors.js";
 import { newId } from "../utils/id.js";
 import { issueToken, toSeconds } from "../utils/token.js";
-import { verifyGoogleIdToken } from "../utils/google.js";
 import { isPendingInvite } from "./invitation.service.js";
 import { toJSON } from "../models/user.model.js";
 import * as users from "../repositories/user.repository.js";
@@ -42,7 +38,7 @@ const RESET_MAX_PER_HOUR = 5;
 const INVALID_RESET_LINK = "This password reset link is invalid, has expired or was already used. Request a new one.";
 
 export function createAuthService({
-  jwtSecret, jwtExpiresIn = "7d", googleClientId = "", appUrl = "http://localhost:3000", mail, invitations, logger, events,
+  jwtSecret, jwtExpiresIn = "7d", appUrl = "http://localhost:3000", mail, invitations, logger, events,
 }) {
   const appBase = String(appUrl).replace(/\/+$/, "");
   const tokenSeconds = toSeconds(jwtExpiresIn);
@@ -108,9 +104,7 @@ export function createAuthService({
       let user;
       if (existing) {
         if (existing.role !== "CITIZEN" || existing.emailVerified) {
-          throw new ConflictError(existing.authProvider === "google"
-            ? "this email is already registered, continue with Google to sign in"
-            : "this email is already registered, sign in instead");
+          throw new ConflictError("this email is already registered, sign in instead");
         }
         await users.updateUnverifiedCitizen(existing.id, { fullName: f.fullName, passwordHash });
         user = { ...existing, fullName: f.fullName };
@@ -181,8 +175,9 @@ export function createAuthService({
         throw new TooManyAttemptsError(`too many failed sign-in attempts, try again in ${LOGIN_LOCKOUT_WINDOW_SECONDS / 60} minutes`);
       }
       const user = await users.findByEmail(email);
-      if (user && !user.passwordHash && user.authProvider === "google") {
-        throw new UnauthorizedError("this account uses Google sign-in, continue with Google");
+      // An account from the former Google sign-in has no password: Forgot password sets one.
+      if (user && !user.passwordHash && user.role === "CITIZEN") {
+        throw new UnauthorizedError("this account has no password yet: use Forgot password to set one");
       }
       if (isPendingInvite(user)) {
         throw new UnauthorizedError("your account is not activated yet: open the invitation link in your email to set your password");
@@ -200,55 +195,6 @@ export function createAuthService({
         throw new EmailNotVerifiedError(user.email);
       }
       return session(toJSON(user));
-    },
-
-    /**
-     * Continue with Google (citizens). credential: the ID token from Google Identity Services.
-     * Returns the session plus created: true when a new account was made.
-     */
-    async google({ credential }) {
-      if (!googleClientId) throw new ServiceUnavailableError("Google sign-in is not configured");
-      let claims;
-      try {
-        claims = await verifyGoogleIdToken(credential, googleClientId);
-      } catch (err) {
-        logger.warn({ err: err.message }, "Google ID token rejected");
-        throw new UnauthorizedError("Google sign-in failed, please try again");
-      }
-      const email = String(claims.email || "").trim().toLowerCase();
-      if (!email || claims.email_verified !== true) {
-        throw new UnauthorizedError("your Google account has no verified email address");
-      }
-
-      let user = (await users.findByGoogleSub(claims.sub)) ?? (await users.findByEmail(email));
-      if (user) {
-        if (user.role !== "CITIZEN") throw new ForbiddenError("Staff accounts sign in with their email and password.");
-        if (user.googleSub && user.googleSub !== claims.sub) {
-          throw new ConflictError("this email is linked to a different Google account");
-        }
-        assertCanSignIn(user);
-        if (!user.googleSub) await users.linkGoogle(user.id, claims.sub);
-        return { ...session(toJSON({ ...user, emailVerified: true })), created: false };
-      }
-
-      const id = newId("usr");
-      const name = String(claims.name || "").trim();
-      try {
-        user = await users.create({
-          id, fullName: name.length >= 3 ? name : email.split("@")[0], email, passwordHash: null,
-          nationalId: `ET-CIT-${id.slice(4)}`, role: "CITIZEN", departmentId: null, counterNumber: null,
-          address: null, isActive: true, emailVerified: true, authProvider: "google", googleSub: claims.sub,
-        });
-      } catch (err) {
-        // Two sign-ins at once: the other request created the account.
-        if (!isDuplicateKey(err)) throw err;
-        user = await users.findByEmail(email);
-        if (!user) throw err;
-        return { ...session(toJSON(user)), created: false };
-      }
-      const userData = toJSON(user);
-      events?.publish("citizen.registered", user.id, userData);
-      return { ...session(userData), created: true };
     },
 
     /** Who a staff invitation link is for (no secrets): name, email, role and department. */
@@ -288,7 +234,12 @@ export function createAuthService({
     async requestPasswordReset({ email }) {
       const answer = { email, expiresInMinutes: RESET_TTL_MINUTES };
       const user = await users.findByEmail(email);
-      if (!user || !user.isActive || isPendingInvite(user)) return answer;
+      if (!user || !user.isActive || isPendingInvite(user)) {
+        // The page answers the same either way (no account discovery); the server log says why.
+        const reason = !user ? "no account uses this email" : !user.isActive ? "the account is deactivated" : "staff invitation not accepted yet";
+        logger.warn({ email, reason }, "password reset email not sent");
+        return answer;
+      }
       const { secondsSinceLast, sentLastHour } = await resets.sendStats(user.id);
       if ((secondsSinceLast !== null && secondsSinceLast < RESET_COOLDOWN_SECONDS) || sentLastHour >= RESET_MAX_PER_HOUR) {
         logger.warn({ userId: user.id }, "password reset email skipped (limit)");
@@ -296,6 +247,7 @@ export function createAuthService({
       }
       const token = newLinkToken();
       await resets.create({ id: newId("pwr"), userId: user.id, tokenHash: hashLinkToken(token), ttlSeconds: RESET_TTL_MINUTES * 60 });
+      logger.info({ userId: user.id }, "password reset email sending");
       try {
         await mail.sendPasswordReset({
           to: user.email,
@@ -337,7 +289,9 @@ export function createAuthService({
     /** The profile of the signed-in user. */
     async me(userId) {
       const user = await users.findById(userId);
-      if (!user) throw new NotFoundError();
+      // A deleted or deactivated account has no session any more: 401 signs the page out.
+      if (!user) throw new UnauthorizedError("this account no longer exists");
+      assertCanSignIn(user);
       return toJSON(user);
     },
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "@/components/ui/Link";
 import { useStore } from "@/context";
+import { useWorkingHours } from "@/hooks";
 import {
   Landmark,
   ArrowRight,
@@ -231,8 +232,8 @@ export default function LandingPage() {
         <section id="services" className="lp-section">
           <div className="lp-container">
             <div className="lp-section-head lp-section-head--center">
-              <span className="lp-eyebrow lp-eyebrow--dark">Our Services</span>
-              <h2 className="lp-section-title lp-section-title--sm">Everything you need to get served on time</h2>
+              <span className="lp-eyebrow lp-eyebrow--dark lp-eyebrow--lg">Our Services</span>
+              <h2 className="lp-section-title lp-section-title--xs">Everything you need to get served on time</h2>
             </div>
             <div className="lp-feature-grid">
               {FEATURES.map(({ icon: Icon, title, text }) => (
@@ -252,8 +253,8 @@ export default function LandingPage() {
         <section id="how-it-works" className="lp-section lp-section--white">
           <div className="lp-container">
             <div className="lp-section-head lp-section-head--center">
-              <span className="lp-eyebrow lp-eyebrow--dark">How It Works</span>
-              <h2 className="lp-section-title lp-section-title--sm">Three steps from home to the desk</h2>
+              <span className="lp-eyebrow lp-eyebrow--dark lp-eyebrow--lg">How It Works</span>
+              <h2 className="lp-section-title lp-section-title--xs">Three steps from home to the desk</h2>
             </div>
             <ol className="lp-steps">
               {STEPS.map((s, i) => (
@@ -282,10 +283,7 @@ export default function LandingPage() {
           </div>
           <div>
             <h3>Working Hours</h3>
-            <p className="lp-footer-line">
-              <Clock aria-hidden="true" />
-              Mon – Fri · 08:30 – 12:30, 13:30 – 17:30
-            </p>
+            <WorkingHoursLines />
           </div>
           <div>
             <h3>Contact</h3>
@@ -313,4 +311,24 @@ export default function LandingPage() {
       </footer>
     </div>
   );
+}
+
+/** Footer working hours, from Admin > Schedule Management (live). */
+function WorkingHoursLines() {
+  const { status, hours } = useWorkingHours();
+  if (!hours.length) {
+    return (
+      <p className="lp-footer-line">
+        <Clock aria-hidden="true" />
+        {status === "loading" ? "Loading working hours…" : "Working hours will be published soon."}
+      </p>
+    );
+  }
+  return hours.map((h, i) => (
+    <p className="lp-footer-line" key={i}>
+      <Clock aria-hidden="true" />
+      {h.label ? `${h.label}: ` : ""}
+      {h.days} · {h.ranges.join(", ")}
+    </p>
+  ));
 }

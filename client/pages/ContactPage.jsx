@@ -2,6 +2,7 @@ import { useState } from "react";
 import Navbar from "@/layout/Navbar";
 import Footer from "@/layout/Footer";
 import { useStore } from "@/context";
+import { useWorkingHours } from "@/hooks";
 import { Phone, Mail, MapPin, Clock, Send, CheckCircle2 } from "lucide-react";
 
 export default function ContactPage() {
@@ -66,11 +67,7 @@ export default function ContactPage() {
 
               <div className="flex items-start gap-3 text-slate-600">
                 <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-semibold text-slate-800">Office Working Hours</p>
-                  <p>Monday – Friday: 08:30 – 17:30</p>
-                  <p className="text-[10px] text-slate-400">Lunch: 12:30 – 13:30 (Desks Closed)</p>
-                </div>
+                <OfficeHours />
               </div>
             </div>
 
@@ -204,3 +201,22 @@ export default function ContactPage() {
   );
 }
 
+/** Office working hours, from Admin > Schedule Management (live). */
+function OfficeHours() {
+  const { status, hours } = useWorkingHours();
+  return (
+    <div className="space-y-1.5">
+      <p className="font-semibold text-slate-800">Office Working Hours</p>
+      {!hours.length && (
+        <p>{status === "loading" ? "Loading working hours…" : "Working hours will be published soon."}</p>
+      )}
+      {hours.map((h, i) => (
+        <div key={i}>
+          {h.label && <p className="font-medium text-slate-700">{h.label}</p>}
+          <p>{h.days}: {h.span}</p>
+          {h.lunch && <p className="text-[10px] text-slate-400">Lunch: {h.lunch} (Desks Closed)</p>}
+        </div>
+      ))}
+    </div>
+  );
+}

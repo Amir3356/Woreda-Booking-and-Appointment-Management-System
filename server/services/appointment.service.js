@@ -10,7 +10,7 @@ import { nowMinutes, today } from "../utils/date.js";
 import { pagination } from "../utils/pagination.js";
 import { scheduleIssue, slotMinutes } from "../utils/slots.js";
 import { referenceNumber, stageIndex } from "../models/appointment.model.js";
-import { toJSON as userJSON } from "../models/user.model.js";
+import { createQueuePositionService, longDate } from "./queuePosition.service.js";
 import * as appointments from "../repositories/appointment.repository.js";
 import * as publicServices from "../repositories/publicService.repository.js";
 import * as users from "../repositories/user.repository.js";
@@ -75,20 +75,14 @@ function minutesUntil(date, timeSlot) {
 }
 
 /** audit: { record(caller, action, appointment, opts) }, events: { publish(type, id, data) } */
-/** "2026-12-15" -> "Tuesday, 15 December 2026" (the date as stored, no time-zone shift). */
-function longDate(ymd) {
-  const [y, m, d] = String(ymd).split("-").map(Number);
-  if (!y || !m || !d) return String(ymd);
-  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-GB", {
-    weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
-  });
-}
-
 /**
  * mail: the mail service (services/mail.service.js); without it no decision emails are sent.
  * appUrl: the web app's address, for the "track your appointment" link in those emails.
+ * queue: services/queuePosition.service.js, which numbers each department's queue for a day.
  */
-export function createAppointmentService({ events, audit, mail = null, logger = null, appUrl = "http://localhost:3000" }) {
+export function createAppointmentService({
+  events, audit, mail = null, logger = null, appUrl = "http://localhost:3000", queue = createQueuePositionService({ mail, logger, appUrl }),
+}) {
   const appBase = String(appUrl).replace(/\/+$/, "");
 
   /**
@@ -99,9 +93,7 @@ export function createAppointmentService({ events, audit, mail = null, logger = 
   function notifyCancellation(a, { cancelledBy, previousStatus }) {
     if (!mail?.sendAppointmentCancelled) return Promise.resolve();
     return (async () => {
-      const officers = (await users.findActiveOfficers(a.departmentId)).map(userJSON);
-      const handling = officers.filter((o) => (o.serviceIds || []).includes(a.serviceId));
-      const recipients = handling.length ? handling : officers;
+      const recipients = await queue.departmentRecipients(a);
       if (!recipients.length) return;
       const details = {
         citizenName: a.citizenName,
@@ -146,6 +138,7 @@ export function createAppointmentService({ events, audit, mail = null, logger = 
         location: department?.buildingRoom || "",
         date: longDate(a.date),
         timeSlot: a.timeSlot,
+        queuePosition: a.queuePosition,
         officerNotes: a.officerNotes,
         rejectionReason: a.rejectionReason,
         trackLink: `${appBase}/track?ref=${encodeURIComponent(a.referenceNumber)}`,
@@ -226,13 +219,33 @@ export function createAppointmentService({ events, audit, mail = null, logger = 
     },
 
     /** GET /appointments/track?ref=: latest appointment by reference number or citizen email. */
-    async track(ref) {
-      const a = await appointments.findLatestByReferenceOrEmail(ref);
-      if (!a) throw new NotFoundError();
+    /**
+     * GET /appointments/track?ref=: public status lookup by reference number (the link in the
+     * approval emails). An email address finds only the signed-in citizen's own latest appointment,
+     * so nobody can look up other people by their email. Someone who is not the owner sees the
+     * name shortened ("Chaltu G.") and no contact details.
+     */
+    async track(caller, ref) {
+      const term = String(ref).trim();
+      let a = null;
+      if (term.includes("@")) {
+        const own = caller?.authenticated && caller.role === "CITIZEN" ? await users.findById(caller.userId) : null;
+        if (own && own.email.toLowerCase() === term.toLowerCase()) a = await appointments.findLatestByCitizen(own.id);
+      } else {
+        a = await appointments.findByReference(term);
+      }
+      if (!a) throw new NotFoundError("No appointment was found for this reference number.");
+      const isOwner = caller?.authenticated && caller.userId === a.citizenId;
+      const [first = "", ...rest] = String(a.citizenName).trim().split(/\s+/);
       return {
-        referenceNumber: a.referenceNumber, citizenName: a.citizenName, serviceName: a.serviceName,
-        departmentName: a.departmentName, date: a.date, timeSlot: a.timeSlot, status: a.status,
-        tokenNumber: a.tokenNumber, currentStageIndex: stageIndex(a.status), officerNotes: a.officerNotes,
+        referenceNumber: a.referenceNumber,
+        citizenName: isOwner ? a.citizenName : `${first}${rest.length ? ` ${rest[rest.length - 1][0]}.` : ""}`,
+        serviceName: a.serviceName, departmentName: a.departmentName, date: a.date, timeSlot: a.timeSlot,
+        status: a.status, tokenNumber: a.tokenNumber, currentStageIndex: stageIndex(a.status),
+        queuePosition: a.queuePosition, officerNotes: a.officerNotes,
+        rejectionReason: a.status === "REJECTED" ? a.rejectionReason : null,
+        createdAt: a.createdAt,
+        owner: Boolean(isOwner),
       };
     },
 
@@ -287,10 +300,15 @@ export function createAppointmentService({ events, audit, mail = null, logger = 
       if (caller?.ability && !caller.ability.can("review", subject("Appointment", prev))) {
         throw new ForbiddenError();
       }
-      const updated = await appointments.review(id, {
-        status: u.status, officerNotes: u.officerNotes, rejectionReason: u.rejectionReason, officerId: caller.userId,
+      // Approving gives the appointment its place; the day is renumbered in the same transaction.
+      const changes = await transaction(async (client) => {
+        await queue.lockDays(client, [prev]);
+        const updated = await appointments.review(id, {
+          status: u.status, officerNotes: u.officerNotes, rejectionReason: u.rejectionReason, officerId: caller.userId,
+        }, client);
+        if (!updated) throw new ConflictError("appointment is not pending review");
+        return u.status === "APPROVED" ? queue.renumber(client, prev.departmentId, prev.date) : [];
       });
-      if (!updated) throw new ConflictError("appointment is not pending review");
       const a = await appointments.findById(id);
       await audit.record(caller, u.status, a, {
         fromStatus: "PENDING",
@@ -298,7 +316,10 @@ export function createAppointmentService({ events, audit, mail = null, logger = 
       });
       events.publish(`appointment.${u.status.toLowerCase()}`, id, a);
       notifyDecision(a); // not awaited: the officer gets the answer at once
-      return a;
+      // An earlier appointment time approved later moves the citizens after it down one place.
+      const moved = queue.notify(changes, { exceptIds: [id] });
+      if (moved) events.publish("appointment.queue_updated", id, { departmentId: a.departmentId, date: a.date });
+      return { ...a, queueUpdated: moved };
     },
 
     /** POST /appointments/:id/reschedule: moves to a new slot (schedule- and capacity-checked) and resets to APPROVED. */
@@ -308,7 +329,8 @@ export function createAppointmentService({ events, audit, mail = null, logger = 
         throw new ForbiddenError();
       }
 
-      await transaction(async (client) => {
+      const changes = await transaction(async (client) => {
+        await queue.lockDays(client, [prev, { departmentId: prev.departmentId, date: req.newDate }]);
         const current = await appointments.findByIdForUpdate(id, client);
         if (!current || current.status !== prev.status || current.date !== prev.date || current.timeSlot !== prev.timeSlot) {
           throw new ConflictError("appointment changed while rescheduling; please retry");
@@ -317,11 +339,16 @@ export function createAppointmentService({ events, audit, mail = null, logger = 
           { serviceId: prev.serviceId, departmentId: prev.departmentId, date: req.newDate, timeSlot: req.newTimeSlot, excludeId: id },
           { date: "newDate", timeSlot: "newTimeSlot" });
         await appointments.reschedule(id, req.newDate, req.newTimeSlot, client);
+        // Leaves the old day's queue (renumbered) and takes its place on the new day.
+        const left = await queue.renumber(client, prev.departmentId, prev.date);
+        const joined = req.newDate === prev.date ? [] : await queue.renumber(client, prev.departmentId, req.newDate);
+        return [...left, ...joined];
       });
 
       const a = await appointments.findById(id);
       await audit.record(caller, "RESCHEDULED", a, { fromStatus: prev.status, before: prev, reason: req.reason });
       events.publish("appointment.rescheduled", id, { previousDate: prev.date, previousTimeSlot: prev.timeSlot, reason: req.reason, appointment: a });
+      queue.notify(changes, { exceptIds: [id] });
       return a;
     },
 
@@ -349,14 +376,19 @@ export function createAppointmentService({ events, audit, mail = null, logger = 
           );
         }
       }
-      // The status check happens in the same UPDATE, so a check-in at the same moment wins.
-      if (!(await appointments.cancel(id, ["PENDING", "APPROVED"]))) {
-        throw new ConflictError(
-          isCitizen
-            ? "this appointment can no longer be cancelled (it has been checked in, completed or decided)"
-            : "only pending or approved appointments can be cancelled",
-        );
-      }
+      // The status check happens in the same UPDATE, so a check-in at the same moment wins. The
+      // cancelled appointment leaves the queue and the day is renumbered in the same transaction.
+      const changes = await transaction(async (client) => {
+        await queue.lockDays(client, [prev]);
+        if (!(await appointments.cancel(id, ["PENDING", "APPROVED"], client))) {
+          throw new ConflictError(
+            isCitizen
+              ? "this appointment can no longer be cancelled (it has been checked in, completed or decided)"
+              : "only pending or approved appointments can be cancelled",
+          );
+        }
+        return queue.renumber(client, prev.departmentId, prev.date);
+      });
       const cancelled = await appointments.findById(id);
       await audit.record(caller, "CANCELLED", cancelled, { fromStatus: prev.status });
       events.publish("appointment.cancelled", id, null);
@@ -364,7 +396,10 @@ export function createAppointmentService({ events, audit, mail = null, logger = 
       if (caller.role !== "OFFICER") {
         notifyCancellation(cancelled, { cancelledBy: isCitizen ? "citizen" : "administrator", previousStatus: prev.status });
       }
-      return { id, status: "CANCELLED" };
+      // Everyone after it moves up one place: each of them is emailed their new place.
+      const moved = queue.notify(changes, { exceptIds: [id] });
+      if (moved) events.publish("appointment.queue_updated", id, { departmentId: prev.departmentId, date: prev.date });
+      return { id, status: "CANCELLED", queueUpdated: moved };
     },
 
     /**

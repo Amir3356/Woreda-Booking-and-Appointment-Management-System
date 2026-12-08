@@ -119,7 +119,9 @@ export default function CitizenQueuePage() {
     }
   };
 
-  // Live: the server pushes "appointments.changed" on check-in, call next and completion.
+  // Live over the WebSocket, no polling: the server pushes "appointments.changed" when an
+  // appointment or the queue changes (approve, cancel, check-in, call next, completion, new queue
+  // positions); after a dropped connection is restored ("reconnected") the page reloads once.
   useEffect(() => {
     load();
     loadAppointments?.().catch(() => {});
@@ -160,12 +162,8 @@ export default function CitizenQueuePage() {
       subscribe("reconnected", reload),
     ];
 
-    // Periodic sync fallback
-    const interval = setInterval(reload, 5000);
-
     return () => {
       clearTimeout(timer);
-      clearInterval(interval);
       offs.forEach((off) => off());
     };
   }, [load, loadAppointments, currentUser?.id, currentUser?.email, notifyServiceCompleted]);

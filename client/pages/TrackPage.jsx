@@ -1,4 +1,4 @@
-import { useState, useEffect, Suspense } from "react";
+import { useState, useEffect, useRef, Suspense } from "react";
 import { toast } from "sonner";
 import { useSearchParams } from "@/hooks";
 import Navbar from "@/layout/Navbar";
@@ -6,6 +6,9 @@ import Footer from "@/layout/Footer";
 import StatusBadge from "@/components/ui/StatusBadge";
 import AppointmentSlip from "@/features/appointments/AppointmentSlip";
 import { useStore } from "@/context";
+import { appointmentApi } from "@/api";
+import { subscribe } from "@/api/realtime";
+import Link from "@/components/ui/Link";
 import { formatDate } from "@/utils";
 import {
   Search,
@@ -24,7 +27,11 @@ function TrackContent() {
 
   const [query, setQuery] = useState(initialRef);
   const [searched, setSearched] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState("");
+  // result.owner: the signed-in citizen's own appointment (full details, cancel / reschedule / slip).
   const [result, setResult] = useState(null);
+  const lastTerm = useRef("");
   const [showSlipModal, setShowSlipModal] = useState(false);
 
   // Reschedule dialog state
@@ -32,24 +39,51 @@ function TrackContent() {
   const [newDate, setNewDate] = useState("");
   const [newTime, setNewTime] = useState("10:00 AM");
 
-  const performSearch = (searchTerm) => {
-    const cleanTerm = (searchTerm || "").trim().toLowerCase();
+  // The signed-in citizen's own appointments first (full details and actions); otherwise the server
+  // looks the reference number up (works signed out, on any device: the link in the emails).
+  const performSearch = async (searchTerm, { quiet = false } = {}) => {
+    const cleanTerm = (searchTerm || "").trim();
     if (!cleanTerm) return;
-
-    setSearched(true);
-    const found = appointments.find(
-      (a) =>
-        (a.referenceNumber || "").toLowerCase() === cleanTerm ||
-        (a.citizenEmail || "").toLowerCase() === cleanTerm
+    lastTerm.current = cleanTerm;
+    const lower = cleanTerm.toLowerCase();
+    if (!quiet) {
+      setSearching(true);
+      setSearchError("");
+    }
+    const own = useStore.getState().appointments.find(
+      (a) => (a.referenceNumber || "").toLowerCase() === lower || (a.citizenEmail || "").toLowerCase() === lower,
     );
-    setResult(found || null);
+    try {
+      const { data } = await appointmentApi.track({ ref: cleanTerm });
+      // The server decides ownership (an officer's browser also holds their department's bookings).
+      setResult(own && data?.owner ? { ...own, ...data, id: own.id, serviceId: own.serviceId, citizenEmail: own.citizenEmail } : data);
+    } catch (err) {
+      if (own && useStore.getState().currentUser?.role === "CITIZEN") setResult({ ...own, owner: true }); // server unreachable
+      else if (err?.status === 404 || err?.status === 422) setResult(null);
+      else if (!quiet) {
+        setResult(null);
+        setSearchError(err instanceof TypeError ? "Cannot reach the server. Check your connection and try again." : err?.message || "Could not look the booking up.");
+      }
+    } finally {
+      setSearched(true);
+      setSearching(false);
+    }
   };
 
   useEffect(() => {
     if (initialRef) {
       performSearch(initialRef);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialRef]);
+
+  // Live: the status shown follows approvals, check-in, completion, ... pushed over the WebSocket.
+  useEffect(() => {
+    const refresh = () => lastTerm.current && performSearch(lastTerm.current, { quiet: true });
+    const offs = [subscribe("appointments.changed", refresh), subscribe("reconnected", refresh)];
+    return () => offs.forEach((off) => off());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -108,7 +142,7 @@ function TrackContent() {
             Track Your Appointment Status
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Enter your booking reference code or registered email address to view live status.
+            Enter the reference number from your booking or email (e.g. WRD-20261208-1234) to view its live status.
           </p>
         </div>
 
@@ -121,15 +155,16 @@ function TrackContent() {
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="e.g. WRD-20261101-001 or name@example.com"
+                placeholder="e.g. WRD-20261208-1234"
                 className="w-full pl-11 pr-4 py-3 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent font-medium"
               />
             </div>
             <button
               type="submit"
-              className="px-6 py-3 rounded-xl bg-[#0b2545] hover:bg-[#133b5c] text-white font-bold text-xs sm:text-sm transition-colors shadow-sm"
+              disabled={searching}
+              className="px-6 py-3 rounded-xl bg-[#0b2545] hover:bg-[#133b5c] text-white font-bold text-xs sm:text-sm transition-colors shadow-sm disabled:opacity-60"
             >
-              Track Appointment
+              {searching ? "Searching…" : "Track Appointment"}
             </button>
           </form>
         </div>
@@ -140,9 +175,11 @@ function TrackContent() {
             {!result ? (
               <div className="p-8 bg-white rounded-2xl border border-slate-200 text-center">
                 <AlertCircle className="w-10 h-10 text-amber-500 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-slate-900">No Booking Record Found</h3>
+                <h3 className="text-base font-bold text-slate-900">{searchError ? "Search Failed" : "No Booking Record Found"}</h3>
                 <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                  Please verify your reference number format (e.g., <code className="font-mono">WRD-YYYYMMDD-XXX</code>) or try searching by your registered email address.
+                  {searchError || (
+                    <>Please check the reference number (format <code className="font-mono">WRD-YYYYMMDD-XXXX</code>) in your booking confirmation or email.</>
+                  )}
                 </p>
               </div>
             ) : (
@@ -156,13 +193,21 @@ function TrackContent() {
                       <h2 className="text-xl font-mono font-black text-[#0b2545]">
                         {result.referenceNumber}
                       </h2>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Booked on {new Date(result.createdAt).toLocaleDateString()}
-                      </p>
+                      {result.createdAt && (
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Booked on {new Date(result.createdAt).toLocaleDateString()}
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-3">
                       <StatusBadge status={result.status} className="text-xs px-3 py-1.5" />
+                      {result.queuePosition != null && ["APPROVED", "CHECKED_IN", "IN_PROGRESS"].includes(result.status) && (
+                        <div className="px-3 py-1 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-center">
+                          <span className="text-[9px] uppercase font-bold block">Queue Position</span>
+                          <span className="font-mono font-bold text-sm">#{result.queuePosition}</span>
+                        </div>
+                      )}
                       {result.tokenNumber && (
                         <div className="px-3 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-center">
                           <span className="text-[9px] uppercase font-bold block">Token</span>
@@ -231,10 +276,18 @@ function TrackContent() {
                           {formatDate(result.date)} at <span className="text-blue-700">{result.timeSlot}</span>
                         </p>
                       </div>
-                      <div>
-                        <span className="text-slate-400 block font-medium">Email</span>
-                        <p className="font-medium text-slate-800 break-all">{result.citizenEmail || "—"}</p>
-                      </div>
+                      {result.owner && (
+                        <div>
+                          <span className="text-slate-400 block font-medium">Email</span>
+                          <p className="font-medium text-slate-800 break-all">{result.citizenEmail || "—"}</p>
+                        </div>
+                      )}
+                      {result.status === "REJECTED" && result.rejectionReason && (
+                        <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200">
+                          <span className="text-[10px] uppercase font-bold text-rose-800 block">Reason for Rejection</span>
+                          <p className="text-xs text-rose-900">{result.rejectionReason}</p>
+                        </div>
+                      )}
                       {result.officerNotes && (
                         <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200">
                           <span className="text-[10px] uppercase font-bold text-amber-800 block">Desk Officer Note</span>
@@ -244,7 +297,15 @@ function TrackContent() {
                     </div>
                   </div>
 
-                  {/* Action Buttons */}
+                  {/* Action Buttons: only for the signed-in owner (cancel / reschedule need their account). */}
+                  {!result.owner && (
+                    <div className="pt-6 border-t border-slate-200 text-xs text-slate-600">
+                      Is this your booking?{" "}
+                      <Link href="/login" className="font-bold text-blue-700 hover:underline">Log in</Link>{" "}
+                      to print your slip, reschedule or cancel it.
+                    </div>
+                  )}
+                  {result.owner && (
                   <div className="pt-6 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
                     <button
                       onClick={() => setShowSlipModal(!showSlipModal)}
@@ -254,7 +315,7 @@ function TrackContent() {
                       <span>{showSlipModal ? "Hide Slip" : "View & Print Official Slip"}</span>
                     </button>
 
-                    {result.status !== "COMPLETED" && result.status !== "CANCELLED" && (
+                    {["PENDING", "APPROVED"].includes(result.status) && (
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => setRescheduleModalOpen(true)}
@@ -274,10 +335,11 @@ function TrackContent() {
                       </div>
                     )}
                   </div>
+                  )}
                 </div>
 
                 {/* Optional Printable Slip Embed */}
-                {showSlipModal && (
+                {showSlipModal && result.owner && (
                   <div className="mt-6">
                     <AppointmentSlip appointment={result} service={service} />
                   </div>

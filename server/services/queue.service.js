@@ -10,6 +10,7 @@ import * as queueTokens from "../repositories/queueToken.repository.js";
 import * as appointments from "../repositories/appointment.repository.js";
 import * as departments from "../repositories/department.repository.js";
 import * as users from "../repositories/user.repository.js";
+import { createQueuePositionService } from "./queuePosition.service.js";
 
 /** Appointment statuses after which the desk has nothing more to finalize. */
 const FINAL_STATUSES = new Set(["COMPLETED", "NO_SHOW"]);
@@ -42,24 +43,8 @@ async function issueToken(a, officerId) {
   }
 }
 
-function parseTimeToMinutes(val) {
-  if (!val) return 0;
-  if (typeof val === "string" && val.includes("T")) {
-    const d = new Date(val);
-    if (!isNaN(d.getTime())) return d.getHours() * 60 + d.getMinutes();
-  }
-  const m = /^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?/i.exec(String(val).trim());
-  if (!m) return 0;
-  let h = Number(m[1]);
-  const min = Number(m[2]);
-  const meridiem = (m[3] || "").toUpperCase();
-  if (meridiem === "PM" && h < 12) h += 12;
-  if (meridiem === "AM" && h === 12) h = 0;
-  return h * 60 + min;
-}
-
-
-export function createQueueService({ events, audit } = {}) {
+/** positions: services/queuePosition.service.js (renumbers the day when an appointment leaves the queue). */
+export function createQueueService({ events, audit, positions = createQueuePositionService() } = {}) {
   return {
     /** Verifies an APPROVED appointment at the desk and issues today's next queue token. */
     /** req: validated body (validations/queue.validation.js). */
@@ -108,22 +93,22 @@ export function createQueueService({ events, audit } = {}) {
 
       const tokenApptIds = new Set(tokens.map((t) => t.appointment_id));
 
-      // People ahead / behind: the other bookings for the same service on the same date that still
-      // the department approved and that are still in the queue (approved, checked in, at the counter),
-      // by appointment time. Pending requests are not counted until they are approved.
+      // The place is the stored queue position (services/queuePosition.service.js): the department's
+      // queue for that date, kept gap-free as appointments are approved, cancelled and completed.
+      // Pending requests have no place until they are approved.
       const dates = [...new Set([queueDate, ...upcoming.map((a) => a.date), ...tokens.map((t) => t.appointment_date)].filter(Boolean))];
       const booked = await appointments.findHoldingPlaceOn(dates);
-      const placeOf = ({ id, serviceId, date, timeSlot, finished, serving, pending }) => {
-        if (finished) return { position: null, citizensAhead: 0, citizensBehind: 0, totalInQueue: 0 };
-        const mine = parseTimeToMinutes(timeSlot);
-        const others = booked.filter((b) => b.id !== id && b.serviceId === serviceId && b.date === date);
-        const ahead = serving ? 0 : others.filter((b) => parseTimeToMinutes(b.timeSlot) < mine).length;
-        const behind = others.filter((b) => parseTimeToMinutes(b.timeSlot) > mine).length;
+      const byId = new Map(upcoming.map((a) => [a.id, a]));
+      const placeOf = ({ id, finished, serving, pending }) => {
+        const a = byId.get(id);
+        const position = a?.queuePosition ?? null;
+        if (finished || pending || position == null) return { position: null, citizensAhead: 0, citizensBehind: 0, totalInQueue: 0 };
+        const total = booked.filter((b) => b.departmentId === a.departmentId && b.date === a.date).length;
         return {
-          position: pending ? null : ahead + 1, // a pending booking has no place until it is approved
-          citizensAhead: ahead,
-          citizensBehind: behind,
-          totalInQueue: others.length + 1,
+          position,
+          citizensAhead: serving ? 0 : position - 1,
+          citizensBehind: Math.max(0, total - position),
+          totalInQueue: total,
         };
       };
 
@@ -134,9 +119,7 @@ export function createQueueService({ events, audit } = {}) {
           const serving = t.status === "SERVING";
           // Finished at the desk (served or no-show): no longer has a place in the queue.
           const finished = t.status === "COMPLETED" || t.status === "NO_SHOW";
-          const place = placeOf({
-            id: t.appointment_id, serviceId: t.service_id, date: t.appointment_date, timeSlot: t.time_slot, finished, serving,
-          });
+          const place = placeOf({ id: t.appointment_id, finished, serving });
           return {
             appointmentId: t.appointment_id,
             referenceNumber: t.reference_number,
@@ -163,7 +146,7 @@ export function createQueueService({ events, audit } = {}) {
             const finished = ["COMPLETED", "NO_SHOW", "CANCELLED"].includes(a.status);
             const serving = a.status === "IN_PROGRESS";
             const pending = a.status === "PENDING";
-            const place = placeOf({ id: a.id, serviceId: a.serviceId, date: a.date, timeSlot: a.timeSlot, finished, serving, pending });
+            const place = placeOf({ id: a.id, finished, serving, pending });
             return {
               appointmentId: a.id,
               referenceNumber: a.referenceNumber,
@@ -227,7 +210,11 @@ export function createQueueService({ events, audit } = {}) {
      * calls this once with the token id and once with the appointment id).
      */
     async finalize(officer, id, req) {
+      // Lock the appointment's queue day first (same order as approve / cancel: no deadlocks).
+      const target = await appointments.findById(await queueTokens.appointmentIdOf(id));
+      if (!target || (officer.departmentId && target.departmentId !== officer.departmentId)) throw new NotFoundError();
       const outcome = await transaction(async (client) => {
+        await positions.lockDays(client, [target]);
         let apptId = await queueTokens.finalize(id, officer.departmentId, req.status, client);
         let prev = null;
         if (!apptId) {
@@ -250,10 +237,12 @@ export function createQueueService({ events, audit } = {}) {
           return { appointmentId: apptId, fromStatus: prev.status, alreadyFinal: true };
         }
         await appointments.markFinal(apptId, req.status, client);
-        return { appointmentId: apptId, fromStatus: prev?.status ?? null, alreadyFinal: false };
+        // Served (or no-show): leaves the queue; the citizens after it move up.
+        const changes = prev ? await positions.renumber(client, prev.departmentId, prev.date) : [];
+        return { appointmentId: apptId, fromStatus: prev?.status ?? null, alreadyFinal: false, changes };
       });
       const { appointmentId } = outcome;
-      if (outcome.alreadyFinal) return { id, status: outcome.fromStatus };
+      if (outcome.alreadyFinal) return { id, status: outcome.fromStatus, queueUpdated: 0 };
 
       let finalizedApt = null;
       if (appointmentId) {
@@ -276,7 +265,16 @@ export function createQueueService({ events, audit } = {}) {
         serviceName: finalizedApt?.serviceName,
         departmentName: finalizedApt?.departmentName,
       });
-      return { id, status: req.status };
+      // Each citizen whose place moved is emailed the new place; the department hears of the completion.
+      const queueUpdated = positions.notify(outcome.changes, { exceptIds: [appointmentId] });
+      const remainingInQueue = finalizedApt
+        ? (await appointments.findHoldingPlaceOn([finalizedApt.date])).filter((b) => b.departmentId === finalizedApt.departmentId).length
+        : 0;
+      if (req.status === "COMPLETED" && finalizedApt) {
+        positions.notifyServiceCompleted(finalizedApt, { completedBy: officer.name || "a department officer", remainingInQueue });
+      }
+      if (queueUpdated) events.publish("appointment.queue_updated", appointmentId, { departmentId: target.departmentId, date: target.date });
+      return { id, status: req.status, queueUpdated, remainingInQueue };
     },
   };
 }

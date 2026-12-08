@@ -66,7 +66,7 @@ export class EmailNotVerifiedError extends AppError {
   }
 }
 
-/** 503 when an outside service (SMTP, Google) is unavailable or not configured. */
+/** 503 when an outside service (e.g. SMTP) is unavailable or not configured. */
 export class ServiceUnavailableError extends AppError {
   constructor(detail) {
     super(503, "SERVICE_UNAVAILABLE", `service unavailable: ${detail}`);

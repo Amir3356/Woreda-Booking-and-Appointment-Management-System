@@ -1,24 +1,9 @@
 // Runtime configuration from environment variables, with local-development defaults.
 // dotenv loads server/.env (when present) into process.env first; variables already set in the
 // environment win over the file.
-import fs from "node:fs";
 import dotenv from "dotenv";
 
 dotenv.config({ path: new URL("../.env", import.meta.url), quiet: true });
-
-/**
- * The Google OAuth client ID is a public identifier (it is also shipped in the web app), so it lives
- * in client/.env as VITE_GOOGLE_CLIENT_ID instead of server/.env. The server needs the same value to
- * check that a Google ID token was issued for this app. GOOGLE_CLIENT_ID in the environment overrides it.
- */
-function readClientGoogleClientId() {
-  try {
-    const parsed = dotenv.parse(fs.readFileSync(new URL("../../client/.env", import.meta.url)));
-    return parsed.VITE_GOOGLE_CLIENT_ID || "";
-  } catch {
-    return "";
-  }
-}
 
 const env = (key, fallback = "") => (process.env[key] === undefined || process.env[key] === "" ? fallback : process.env[key]);
 
@@ -42,7 +27,6 @@ export const config = {
     fromEmail: env("SMTP_FROM_EMAIL", env("SMTP_USER", "")),
     fromName: env("SMTP_FROM_NAME", "WoredaCare"),
   },
-  googleClientId: env("GOOGLE_CLIENT_ID", readClientGoogleClientId()),
   cookieSecret: env("COOKIE_SECRET", env("JWT_SECRET", "dev-secret-change-me")),
   db: {
     host: env("DB_HOST", "localhost"),
@@ -54,9 +38,10 @@ export const config = {
   },
   // Initial administrator created by `npm run seed` (seeds/). Change the password after the first sign-in.
   seedAdmin: {
-    fullName: env("SEED_ADMIN_NAME", "Amir Siraj"),
-    email: env("SEED_ADMIN_EMAIL", "amirsiraj1995@gmail.com"),
-    password: env("SEED_ADMIN_PASSWORD", "AEHJSS36"),
+    // No built-in values: credentials never live in the source code. Set them in server/.env.
+    fullName: env("SEED_ADMIN_NAME", ""),
+    email: env("SEED_ADMIN_EMAIL", ""),
+    password: env("SEED_ADMIN_PASSWORD", ""),
   },
   // Per-IP request limits (middleware/rateLimit.js); "false" turns them off (e.g. for load tests).
   rateLimitEnabled: env("RATE_LIMIT_ENABLED", "true") !== "false",
@@ -66,3 +51,14 @@ export const config = {
   trustProxy: env("TRUST_PROXY", ""),
   logLevel: env("LOG_LEVEL", "info"),
 };
+
+// Anyone who knows the JWT secret can sign a session for any account (the administrator's
+// included), so production refuses to start without a long, private one. The sample value from
+// .env.example is public.
+const SAMPLE_SECRET = "dev-secret-change-me";
+if (config.isProduction && (config.jwtSecret === SAMPLE_SECRET || config.jwtSecret.length < 32)) {
+  throw new Error(
+    "JWT_SECRET must be a private random value of at least 32 characters in production " +
+      '(e.g. node -e "console.log(require(\'crypto\').randomBytes(48).toString(\'base64url\'))").',
+  );
+}

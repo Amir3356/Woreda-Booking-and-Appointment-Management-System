@@ -1,6 +1,6 @@
 // Staff accounts (Admin > Users): role labels, department existence, unique email,
 // paged listing with department names.
-import bcrypt from "bcryptjs";
+import bcrypt from "../utils/password.js";
 import { ConflictError, NotFoundError, ValidationError, isDuplicateKey } from "../utils/errors.js";
 import { cursorMeta } from "../utils/pagination.js";
 import { newId } from "../utils/id.js";

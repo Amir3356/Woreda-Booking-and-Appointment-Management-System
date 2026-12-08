@@ -1,4 +1,4 @@
-// /api/v1/auth: sign-up, email verification, sign-in (password or Google) are public;
+// /api/v1/auth: sign-up, email verification, sign-in are public;
 // me and logout need a signed-in user.
 import { Router } from "express";
 import { verifyJwtToken } from "../middleware/jwt.js";
@@ -6,12 +6,12 @@ import { checkAbility } from "../middleware/casl.js";
 import { Actions, Subjects } from "../security/abilities.js";
 import { validate } from "../middleware/validate.js";
 import {
-  acceptInvitationSchema, forgotPasswordSchema, googleSchema, resetPasswordQuery, resetPasswordSchema, invitationQuery, loginSchema, registerSchema, resendCodeSchema, verifyEmailSchema,
+  acceptInvitationSchema, forgotPasswordSchema, resetPasswordQuery, resetPasswordSchema, invitationQuery, loginSchema, registerSchema, resendCodeSchema, verifyEmailSchema,
 } from "../validations/auth.validation.js";
 
 /** Public sign-in endpoints: rate limited more strictly and exempt from the CSRF header check (app.js, middleware/csrf.js). */
 export const PUBLIC_AUTH_PATHS = [
-  "/auth/login", "/auth/register", "/auth/verify-email", "/auth/resend-code", "/auth/google", "/auth/logout",
+  "/auth/login", "/auth/register", "/auth/verify-email", "/auth/resend-code", "/auth/logout",
   "/auth/invitation", "/auth/accept-invitation",
   "/auth/forgot-password", "/auth/reset-password",
 ];
@@ -23,7 +23,6 @@ export function createAuthRoutes(c) {
   router.post("/verify-email", validate({ body: verifyEmailSchema }), c.verifyEmail);
   router.post("/resend-code", validate({ body: resendCodeSchema }), c.resendCode);
   router.post("/login", validate({ body: loginSchema }), c.login);
-  router.post("/google", validate({ body: googleSchema }), c.google);
   // Staff invitation link: who it is for, then choosing the password (signs the staff member in).
   router.get("/invitation", validate({ query: invitationQuery }), c.invitation);
   router.post("/accept-invitation", validate({ body: acceptInvitationSchema }), c.acceptInvitation);

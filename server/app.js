@@ -17,6 +17,7 @@ import { createRealtimeService } from "./services/realtime.service.js";
 import { createEventService } from "./services/event.service.js";
 import { createAuthService } from "./services/auth.service.js";
 import { createMailService } from "./services/mail.service.js";
+import { createEmailQueue } from "./services/emailQueue.service.js";
 import { createInvitationService } from "./services/invitation.service.js";
 import { PUBLIC_AUTH_PATHS } from "./routes/auth.routes.js";
 import { createProfileService } from "./services/profile.service.js";
@@ -31,6 +32,7 @@ import { createAuditService } from "./services/audit.service.js";
 import { createAppointmentService } from "./services/appointment.service.js";
 import { createReportService } from "./services/report.service.js";
 import { createQueueService } from "./services/queue.service.js";
+import { createQueuePositionService } from "./services/queuePosition.service.js";
 import { createAuthController } from "./controllers/auth.controller.js";
 import { createProfileController } from "./controllers/profile.controller.js";
 import { createStaffController } from "./controllers/staff.controller.js";
@@ -45,12 +47,14 @@ import { createAuditController } from "./controllers/audit.controller.js";
 import { createHealthController } from "./controllers/health.controller.js";
 import { createRoutes } from "./routes/index.js";
 
-/** deps.mailService replaces the SMTP mailer (tests capture the emailed codes with it). */
+/** deps.mailService replaces the SMTP mailer and its queue (tests capture the emailed codes with it). */
 export function createApp(deps = {}) {
   // Services
   const realtimeService = createRealtimeService({ allowedOrigins, logger });
   const events = createEventService({ realtimeService, logger });
-  const mailService = deps.mailService ?? createMailService({ smtp: config.smtp, logger, isProduction: config.isProduction });
+  // Email goes through the background queue (table email_jobs); server.js starts its worker.
+  const emailQueue = deps.mailService ? null : createEmailQueue({ send: (m) => mailService.sendNow(m), logger });
+  const mailService = deps.mailService ?? createMailService({ smtp: config.smtp, logger, isProduction: config.isProduction, queue: emailQueue });
   // Staff invitations; without SMTP in development the admin is also shown the link.
   const invitationService = createInvitationService({
     mail: mailService,
@@ -62,14 +66,15 @@ export function createApp(deps = {}) {
     appUrl: config.appUrl,
     jwtSecret: config.jwtSecret,
     jwtExpiresIn: config.jwtExpiresIn,
-    googleClientId: config.googleClientId,
     mail: mailService,
     logger,
     events,
   });
   const auditService = createAuditService({ logger, events });
   // Approve / reject decisions are emailed to the citizen.
-  const appointmentService = createAppointmentService({ events, audit: auditService, mail: mailService, logger, appUrl: config.appUrl });
+  // Queue positions (per department and day) and their emails; shared by appointments and the desk.
+  const queuePositions = createQueuePositionService({ mail: mailService, logger, appUrl: config.appUrl });
+  const appointmentService = createAppointmentService({ events, audit: auditService, mail: mailService, logger, appUrl: config.appUrl, queue: queuePositions });
 
   // Controllers
   const controllers = {
@@ -86,7 +91,7 @@ export function createApp(deps = {}) {
       scheduleManagementService: createScheduleManagementService({ events }),
     }),
     appointment: createAppointmentController(appointmentService),
-    queue: createQueueController(createQueueService({ events, audit: auditService })),
+    queue: createQueueController(createQueueService({ events, audit: auditService, positions: queuePositions })),
     report: createReportController(createReportService({ appointmentService })),
     audit: createAuditController(auditService),
   };
@@ -117,5 +122,5 @@ export function createApp(deps = {}) {
   app.use(createRoutes(controllers));
   app.use(notFound);
   app.use(errorHandler(logger));
-  return { app, realtimeService };
+  return { app, realtimeService, emailQueue };
 }

@@ -1,5 +1,7 @@
 import Link from "@/components/ui/Link";
-import { usePathname, useRouter } from "@/hooks";
+import { useEffect } from "react";
+import { usePathname, useRouter, useEscapeKey } from "@/hooks";
+import { mobileNav, useMobileNavOpen } from "./mobileNav";
 import {
   Landmark,
   Building2,
@@ -13,6 +15,7 @@ import {
   ShieldCheck,
   User,
   LogOut,
+  X,
 } from "lucide-react";
 import { useStore } from "@/context";
 
@@ -22,6 +25,10 @@ export default function DashboardSidebar({ role = "ADMIN" }) {
   const pathname = usePathname();
   const router = useRouter();
   const { currentUser, appointments, setCurrentUser } = useStore();
+  // Small screens: the sidebar is a drawer opened from the header's menu button.
+  const drawerOpen = useMobileNavOpen();
+  useEffect(() => mobileNav.close(), [pathname]); // close after navigating
+  useEscapeKey(drawerOpen, mobileNav.close);
 
   const pendingAppointmentsCount = appointments.filter((a) => {
     if (currentUser?.departmentId && a.departmentId !== currentUser.departmentId) return false;
@@ -100,7 +107,12 @@ export default function DashboardSidebar({ role = "ADMIN" }) {
   };
 
   return (
-    <aside className="sidebar" aria-label="Main navigation">
+    <>
+    {drawerOpen && <div className="sidebar-backdrop" onClick={mobileNav.close} aria-hidden="true" />}
+    <aside id="dashboard-sidebar" className={`sidebar${drawerOpen ? " is-open" : ""}`} aria-label="Main navigation">
+      <button type="button" className="sidebar-close" onClick={mobileNav.close} aria-label="Close menu">
+        <X aria-hidden="true" />
+      </button>
       {/* Brand */}
       <Link href={brandHref} className="sidebar-brand">
         <span className="sidebar-logo-tile" aria-hidden="true">
@@ -171,5 +183,6 @@ export default function DashboardSidebar({ role = "ADMIN" }) {
         </button>
       </div>
     </aside>
+    </>
   );
 }

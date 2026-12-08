@@ -2,7 +2,7 @@
  * Frontend helpers for authentication forms. Pure functions only — no state, no API calls, no DOM.
  *
  * Credentials are checked and access tokens (JWT) are issued only by the server
- * (POST /auth/login, /auth/verify-email, /auth/google); the token is kept in an HTTP-only
+ * (POST /auth/login, /auth/verify-email, /auth/reset-password, /auth/accept-invitation); the token is kept in an HTTP-only
  * cookie that page scripts cannot read.
  */
 

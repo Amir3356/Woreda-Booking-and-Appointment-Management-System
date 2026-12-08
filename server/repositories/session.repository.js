@@ -12,14 +12,18 @@ export async function revokeToken(jti, ttlSeconds) {
 }
 
 /**
- * True when the token was revoked (sign-out) or issued before the account's last password reset.
+ * True when the token was revoked (sign-out), issued before the account's last password reset, or
+ * the account was deleted or deactivated.
  * userId / issuedAt (JWT sub / iat, seconds) are optional.
  */
 export async function isRevoked(jti, userId = null, issuedAt = null) {
+  // With the account (userId): also no longer valid once the account is deleted or deactivated,
+  // so the administrator's action takes effect at once instead of when the token expires.
   const row = await one(
     `SELECT EXISTS (SELECT 1 FROM revoked_tokens WHERE jti = $1 AND expires_at > now())
-         OR EXISTS (SELECT 1 FROM users WHERE id = $2 AND sessions_valid_after IS NOT NULL
-                      AND sessions_valid_after > to_timestamp($3)) AS revoked`,
+         OR ($2::text IS NOT NULL AND NOT EXISTS (
+               SELECT 1 FROM users WHERE id = $2 AND is_active
+                 AND (sessions_valid_after IS NULL OR sessions_valid_after <= to_timestamp($3)))) AS revoked`,
     [jti || "", userId, issuedAt ?? 0],
   );
   return Boolean(row?.revoked);

@@ -5,6 +5,9 @@ export const STATUSES = Object.freeze([
   "PENDING", "APPROVED", "REJECTED", "CHECKED_IN", "IN_PROGRESS", "COMPLETED", "CANCELLED", "NO_SHOW",
 ]);
 
+/** Statuses that hold a place in the queue (services/queuePosition.service.js). */
+export const QUEUE_STATUSES = Object.freeze(["APPROVED", "CHECKED_IN", "IN_PROGRESS"]);
+
 /** appointments row joined with department_name / service_name -> API shape. */
 export function fromRow(r) {
   if (!r) return null;
@@ -22,6 +25,8 @@ export function fromRow(r) {
     timeSlot: r.time_slot,
     status: r.status,
     tokenNumber: r.token_number ?? null,
+    queuePosition: r.queue_position ?? null, // place in the department's queue for the day; null = not in it
+    approvedAt: r.approved_at ?? null,
     citizenNotes: r.citizen_notes ?? null,
     officerNotes: r.officer_notes ?? null,
     rejectionReason: r.rejection_reason ?? null,

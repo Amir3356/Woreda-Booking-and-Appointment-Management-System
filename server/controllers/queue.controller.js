@@ -17,7 +17,10 @@ export function createQueueController(queueService) {
       ok(res, 200, `Token ${out.calledToken} called to Counter #${out.counterNumber}.`, out);
     },
     async finalize(req, res) {
-      ok(res, 200, "Queue token finalized.", await queueService.finalize(req.caller, req.params.id, req.body));
+      const out = await queueService.finalize(req.caller, req.params.id, req.body);
+      const moved = out.queueUpdated ? ` ${out.queueUpdated} citizen${out.queueUpdated === 1 ? "" : "s"} moved up in the queue and ${out.queueUpdated === 1 ? "was" : "were"} emailed.` : "";
+      const done = req.body.status === "COMPLETED" ? "Service completed." : "Marked as no-show.";
+      ok(res, 200, `${done}${moved}`, out);
     },
   };
 }

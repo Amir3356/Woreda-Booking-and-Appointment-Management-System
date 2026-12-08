@@ -6,6 +6,9 @@
 //
 // When SMTP is not configured in development, messages are written to the server log instead of
 // being sent, so sign-up can still be tried locally. In production an unconfigured mailer is an error.
+//
+// With a queue (services/emailQueue.service.js) the send* methods only queue the message and return
+// at once; the background worker delivers it through sendNow, with retries.
 import nodemailer from "nodemailer";
 import { ServiceUnavailableError } from "../utils/errors.js";
 
@@ -16,7 +19,7 @@ const html = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "
 const PLACEHOLDERS = new Set(["your-email@gmail.com", "your-google-app-password"]);
 const filled = (v) => Boolean(v) && !PLACEHOLDERS.has(String(v).trim());
 
-export function createMailService({ smtp, logger, isProduction = false }) {
+export function createMailService({ smtp, logger, isProduction = false, queue = null }) {
   const configured = filled(smtp?.host) && filled(smtp?.user) && filled(smtp?.password);
   const transporter = configured
     ? nodemailer.createTransport({
@@ -36,30 +39,41 @@ export function createMailService({ smtp, logger, isProduction = false }) {
     else logger.warn(`${msg}: emails will be written to this log instead of being sent`);
   }
 
-  /** Sends one message: {to, subject, text, html}. */
-  async function send(message) {
+  /** Sends one message now: {to, subject, text, html}. Errors keep SMTP's responseCode (the queue's retry rule). */
+  async function sendNow(message) {
     if (!transporter) {
       if (isProduction) throw new ServiceUnavailableError("email delivery is not configured");
       logger.warn({ to: message.to, subject: message.subject, text: message.text }, "email not sent (SMTP not configured)");
       return;
     }
-    try {
-      await transporter.sendMail({ from, ...message });
-    } catch (err) {
-      logger.error({ err: err.message, to: message.to }, "email delivery failed");
-      throw new ServiceUnavailableError("the email could not be sent, please try again in a moment");
+    await transporter.sendMail({ from, ...message });
+  }
+
+  /** Queues the message for the background worker, or (no queue) sends it now. */
+  async function deliver({ kind, expiresInSeconds = null }, message) {
+    if (!queue) {
+      try {
+        return await sendNow(message);
+      } catch (err) {
+        if (err instanceof ServiceUnavailableError) throw err;
+        logger.error({ err: err.message, to: message.to }, "email delivery failed");
+        throw new ServiceUnavailableError("the email could not be sent, please try again in a moment");
+      }
     }
+    if (!transporter && isProduction) throw new ServiceUnavailableError("email delivery is not configured");
+    await queue.enqueue(message, { kind, expiresInSeconds });
   }
 
   return {
     configured,
-    send,
+    sendNow,
+    send: (message) => deliver({ kind: "email" }, message),
 
     /** Invitation for a staff account created by the administrator: a link to choose a password. */
     sendStaffInvitation({ to, fullName, roleLabel, departmentName, link, expiresInHours }) {
       const greeting = fullName ? `Hello ${fullName},` : "Hello,";
       const position = departmentName ? `${roleLabel} — ${departmentName}` : roleLabel;
-      return send({
+      return deliver({ kind: "staff-invitation", expiresInSeconds: expiresInHours * 3600 }, {
         to,
         subject: "Your WoredaCare staff account is ready — set your password",
         text: [
@@ -90,7 +104,7 @@ export function createMailService({ smtp, logger, isProduction = false }) {
     /** The department approved or rejected a booking: tells the citizen, with the details and next step. */
     sendAppointmentDecision({
       to, fullName, approved, referenceNumber, serviceName, departmentName, location, date, timeSlot,
-      officerNotes, rejectionReason, trackLink,
+      queuePosition = null, officerNotes, rejectionReason, trackLink,
     }) {
       const greeting = fullName ? `Hello ${fullName},` : "Hello,";
       const rows = [
@@ -100,21 +114,22 @@ export function createMailService({ smtp, logger, isProduction = false }) {
         ["Location", location],
         ["Date", date],
         ["Time", timeSlot],
+        ["Queue position", approved && queuePosition ? `#${queuePosition}` : ""],
       ].filter(([, v]) => v);
       const note = approved ? officerNotes : rejectionReason;
       const noteLabel = approved ? "Note from the department" : "Reason";
       const headline = approved ? "Your appointment is approved" : "Your appointment was not approved";
       const lead = approved
-        ? "Good news: the department has approved your appointment."
+        ? `Good news: the department has approved your appointment.${queuePosition ? ` Your queue position is #${queuePosition}.` : ""}`
         : "We are sorry: the department could not approve your appointment.";
       const next = approved
         ? "Please arrive 10 minutes early and bring your ID and the required documents. Show your reference number or appointment slip at the reception."
         : "You can book a new appointment at another time on WoredaCare. If anything is unclear, contact the department.";
       const accent = approved ? "#1f7a50" : "#b42318";
-      return send({
+      return deliver({ kind: "appointment-decision" }, {
         to,
         subject: approved
-          ? `Appointment approved: ${serviceName} on ${date} (${referenceNumber})`
+          ? `Appointment approved: ${serviceName} on ${date}${queuePosition ? `, queue position #${queuePosition}` : ""} (${referenceNumber})`
           : `Appointment not approved: ${serviceName} (${referenceNumber})`,
         text: [
           greeting,
@@ -145,6 +160,84 @@ export function createMailService({ smtp, logger, isProduction = false }) {
       });
     },
 
+    /** The citizen's place in the department's queue changed (someone before them left, or joined). */
+    sendQueuePositionUpdate({
+      to, fullName, referenceNumber, departmentName, serviceName, date, timeSlot, previousPosition, newPosition, status, dashboardLink,
+    }) {
+      const greeting = fullName ? `Dear ${fullName},` : "Dear Citizen,";
+      const movedUp = newPosition < previousPosition;
+      const rows = [
+        ["Reference", referenceNumber],
+        ["Department", departmentName],
+        ["Service", serviceName],
+        ["Appointment Date", date],
+        ["Time", timeSlot],
+        ["Previous Queue Position", `#${previousPosition}`],
+        ["New Queue Position", `#${newPosition}`],
+        ["Appointment Status", status],
+      ].filter(([, v]) => v);
+      const lead = movedUp
+        ? "Your appointment queue position has been updated: you have moved up in the queue."
+        : "Your appointment queue position has been updated: an appointment with an earlier time was added before yours.";
+      return deliver({ kind: "queue-position" }, {
+        to,
+        subject: "Your Appointment Queue Position Has Been Updated",
+        text: [
+          greeting, "", lead, "", ...rows.map(([k, v]) => `${k}: ${v}`), "",
+          "Please check your citizen dashboard for the latest appointment information.", "",
+          `Open your dashboard: ${dashboardLink}`,
+        ].join("\n"),
+        html: `<div style="font-family:Arial,sans-serif;color:#16201b;max-width:560px">
+  <h2 style="margin:0 0 12px;color:#1f7a50;font-size:20px">Your queue position: #${html(newPosition)}</h2>
+  <p>${html(greeting)}</p>
+  <p>${html(lead)}</p>
+  <table style="border-collapse:collapse;margin:16px 0;width:100%;font-size:14px">
+    ${rows.map(([k, v]) => `<tr><td style="padding:6px 12px 6px 0;color:#4a554f;white-space:nowrap">${html(k)}</td><td style="padding:6px 0;font-weight:700">${html(v)}</td></tr>`).join("\n    ")}
+  </table>
+  <p>Please check your citizen dashboard for the latest appointment information.</p>
+  <p style="margin:24px 0">
+    <a href="${html(dashboardLink)}" style="background:#1f7a50;color:#ffffff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:700">Open my dashboard</a>
+  </p>
+  <p style="font-size:12px;color:#4a554f">This is an automatic message from WoredaCare. Please do not reply to it.</p>
+</div>`,
+      });
+    },
+
+    /** A citizen's service was completed: tells the department's officers, with what is left in the queue. */
+    sendServiceCompleted({
+      to, fullName, citizenName, referenceNumber, serviceName, departmentName, date, timeSlot, completedBy, remainingInQueue, dashboardLink,
+    }) {
+      const greeting = fullName ? `Hello ${fullName},` : "Hello,";
+      const rows = [
+        ["Reference", referenceNumber],
+        ["Citizen", citizenName],
+        ["Service", serviceName],
+        ["Department", departmentName],
+        ["Date", date],
+        ["Time", timeSlot],
+        ["Completed by", completedBy],
+        ["Still in the queue that day", String(remainingInQueue)],
+      ].filter(([, v]) => v);
+      const lead = `The service for ${citizenName} has been completed. The queue was updated and the citizens after them were emailed their new positions.`;
+      return deliver({ kind: "service-completed" }, {
+        to,
+        subject: `Service completed: ${citizenName}, ${serviceName} (${referenceNumber})`,
+        text: [greeting, "", lead, "", ...rows.map(([k, v]) => `${k}: ${v}`), "", `Open your appointments: ${dashboardLink}`].join("\n"),
+        html: `<div style="font-family:Arial,sans-serif;color:#16201b;max-width:560px">
+  <h2 style="margin:0 0 12px;color:#1f7a50;font-size:20px">Service completed</h2>
+  <p>${html(greeting)}</p>
+  <p>${html(lead)}</p>
+  <table style="border-collapse:collapse;margin:16px 0;width:100%;font-size:14px">
+    ${rows.map(([k, v]) => `<tr><td style="padding:6px 12px 6px 0;color:#4a554f;white-space:nowrap">${html(k)}</td><td style="padding:6px 0;font-weight:700">${html(v)}</td></tr>`).join("\n    ")}
+  </table>
+  <p style="margin:24px 0">
+    <a href="${html(dashboardLink)}" style="background:#1f7a50;color:#ffffff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:700">Open my appointments</a>
+  </p>
+  <p style="font-size:12px;color:#4a554f">This is an automatic message from WoredaCare. Please do not reply to it.</p>
+</div>`,
+      });
+    },
+
     /** A citizen (or the administrator) cancelled an appointment: tells the department's officers. */
     sendAppointmentCancelled({
       to, fullName, citizenName, citizenEmail, referenceNumber, serviceName, departmentName, date, timeSlot,
@@ -167,7 +260,7 @@ export function createMailService({ smtp, logger, isProduction = false }) {
       const next = previousStatus === "APPROVED"
         ? "The time slot is free again and can be booked by another citizen. No action is needed."
         : "It no longer needs your review. No action is needed.";
-      return send({
+      return deliver({ kind: "appointment-cancelled" }, {
         to,
         subject: `Appointment cancelled: ${citizenName}, ${serviceName} on ${date} (${referenceNumber})`,
         text: [greeting, "", lead, "", ...rows.map(([k, v]) => `${k}: ${v}`), "", next, "", `Open your appointments: ${dashboardLink}`].join("\n"),
@@ -190,7 +283,7 @@ export function createMailService({ smtp, logger, isProduction = false }) {
     /** Forgot password: a one-time link to choose a new password. */
     sendPasswordReset({ to, fullName, link, expiresInMinutes }) {
       const greeting = fullName ? `Hello ${fullName},` : "Hello,";
-      return send({
+      return deliver({ kind: "password-reset", expiresInSeconds: expiresInMinutes * 60 }, {
         to,
         subject: "Reset your WoredaCare password",
         text: [
@@ -220,7 +313,7 @@ export function createMailService({ smtp, logger, isProduction = false }) {
     /** The sign-up verification code. */
     sendVerificationCode({ to, fullName, code, expiresInMinutes }) {
       const greeting = fullName ? `Hello ${fullName},` : "Hello,";
-      return send({
+      return deliver({ kind: "verification-code", expiresInSeconds: expiresInMinutes * 60 }, {
         to,
         subject: `${code} is your WoredaCare verification code`,
         text: [

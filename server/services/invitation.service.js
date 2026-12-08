@@ -15,7 +15,7 @@ export const INVITE_TTL_HOURS = 72;
 const INVALID_LINK = "This invitation link is invalid, has expired or was already used. Ask your administrator to send a new invitation.";
 
 /** A staff account that has not chosen a password yet (invited, not activated). */
-export const isPendingInvite = (user) => Boolean(user) && user.role !== "CITIZEN" && !user.passwordHash && user.authProvider !== "google";
+export const isPendingInvite = (user) => Boolean(user) && user.role !== "CITIZEN" && !user.passwordHash;
 
 /**
  * appUrl: base URL of the web client, e.g. http://localhost:3000.

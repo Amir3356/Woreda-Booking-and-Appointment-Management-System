@@ -10,6 +10,16 @@ const ADMIN_ID = "usr-admin";
  */
 export const up = async (pgm) => {
   const admin = config.seedAdmin;
+  const missing = ["fullName", "email", "password"].filter((k) => !String(admin[k] || "").trim());
+  if (missing.length) {
+    throw new Error(
+      "Set SEED_ADMIN_NAME, SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD in server/.env before seeding " +
+        "(the first administrator's account; there are no built-in credentials).",
+    );
+  }
+  if (admin.password.length < 8 || admin.password === "change-me") {
+    throw new Error("SEED_ADMIN_PASSWORD must be at least 8 characters and not the sample value \"change-me\".");
+  }
   const passwordHash = await bcrypt.hash(admin.password, 10);
   // Parameterized queries, run inside the seed's transaction.
   await pgm.db.query(

@@ -133,11 +133,14 @@ export async function countDepartmentSlots(departmentId, date) {
 }
 
 /** Latest appointment whose reference number equals ref, or whose citizen email equals ref (any case). */
-export async function findLatestByReferenceOrEmail(ref) {
-  return fromRow(await one(
-    `${SELECT_WITH_NAMES} WHERE a.reference_number = $1 OR LOWER(a.citizen_email) = LOWER($1) ORDER BY a.created_at DESC LIMIT 1`,
-    [ref],
-  ));
+/** The appointment with this reference number (any letter case), or null. */
+export async function findByReference(ref) {
+  return fromRow(await one(`${SELECT_WITH_NAMES} WHERE UPPER(a.reference_number) = UPPER($1)`, [ref]));
+}
+
+/** A citizen's latest appointment, or null. */
+export async function findLatestByCitizen(citizenId) {
+  return fromRow(await one(`${SELECT_WITH_NAMES} WHERE a.citizen_id = $1 ORDER BY a.created_at DESC LIMIT 1`, [citizenId]));
 }
 
 /** A citizen's appointments, newest date first. statuses: list or undefined; search: reference or service name. */
@@ -193,29 +196,66 @@ export async function findPage({ departmentId, serviceId, serviceIds, status, da
 }
 
 /** PENDING -> APPROVED/REJECTED; false when the appointment is no longer PENDING. */
-export async function review(id, { status, officerNotes, rejectionReason, officerId }) {
+export async function review(id, { status, officerNotes, rejectionReason, officerId }, client) {
   const { rowCount } = await query(
-    `UPDATE appointments SET status = $2, officer_notes = $3, rejection_reason = $4, responsible_officer_id = $5, updated_at = now()
+    `UPDATE appointments SET status = $2, officer_notes = $3, rejection_reason = $4, responsible_officer_id = $5,
+            approved_at = CASE WHEN $2 = 'APPROVED' THEN now() ELSE approved_at END, updated_at = now()
      WHERE id = $1 AND status = 'PENDING'`,
     [id, status, officerNotes, rejectionReason, officerId],
+    client,
   );
   return rowCount > 0;
+}
+
+/**
+ * The appointments of a department's day for numbering the queue: those in the queue and those
+ * that still carry a place they no longer hold (just cancelled, completed, ...).
+ */
+export async function findQueueDay(departmentId, date, client) {
+  const list = await rows(
+    `${SELECT_WITH_NAMES}
+     WHERE a.department_id = $1 AND a.date = $2
+       AND (a.status IN ('APPROVED', 'CHECKED_IN', 'IN_PROGRESS') OR a.queue_position IS NOT NULL)`,
+    [departmentId, date],
+    client,
+  );
+  return list.map(fromRow);
+}
+
+/**
+ * Stores new places [{id, position}] (position null = left the queue). Changed places are cleared
+ * first, so the unique (department, date, place) index never sees two rows on one place mid-way.
+ */
+export async function setQueuePositions(changes, client) {
+  if (!changes.length) return;
+  const ids = changes.map((c) => c.id);
+  await query("UPDATE appointments SET queue_position = NULL WHERE id = ANY($1)", [ids], client);
+  const placed = changes.filter((c) => c.position != null);
+  if (!placed.length) return;
+  await query(
+    `UPDATE appointments a SET queue_position = v.position
+     FROM unnest($1::text[], $2::int[]) AS v(id, position) WHERE a.id = v.id`,
+    [placed.map((c) => c.id), placed.map((c) => c.position)],
+    client,
+  );
 }
 
 /** Moves to a new date/time and resets the status to APPROVED. */
 export async function reschedule(id, date, timeSlot, client) {
   await query(
-    "UPDATE appointments SET date = $2, time_slot = $3, status = 'APPROVED', updated_at = now() WHERE id = $1",
+    `UPDATE appointments SET date = $2, time_slot = $3, status = 'APPROVED',
+            approved_at = COALESCE(approved_at, now()), updated_at = now() WHERE id = $1`,
     [id, date, timeSlot],
     client,
   );
 }
 
 /** Sets CANCELLED when the status is one of allowed; false otherwise. */
-export async function cancel(id, allowed) {
+export async function cancel(id, allowed, client) {
   const { rowCount } = await query(
     "UPDATE appointments SET status = 'CANCELLED', updated_at = now() WHERE id = $1 AND status = ANY($2)",
     [id, allowed],
+    client,
   );
   return rowCount > 0;
 }
@@ -275,9 +315,9 @@ export async function countOutcomes({ from, to, departmentId }) {
 export async function findHoldingPlaceOn(dates) {
   if (!dates.length) return [];
   const list = await rows(
-    `SELECT id, service_id, date, time_slot FROM appointments
+    `SELECT id, service_id, department_id, date, time_slot FROM appointments
      WHERE date = ANY($1::date[]) AND status IN ('APPROVED', 'CHECKED_IN', 'IN_PROGRESS')`,
     [dates],
   );
-  return list.map((r) => ({ id: r.id, serviceId: r.service_id, date: r.date, timeSlot: r.time_slot }));
+  return list.map((r) => ({ id: r.id, serviceId: r.service_id, departmentId: r.department_id, date: r.date, timeSlot: r.time_slot }));
 }

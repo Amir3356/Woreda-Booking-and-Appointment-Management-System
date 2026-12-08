@@ -97,6 +97,12 @@ export async function claimNextWaiting(departmentId, queueDate, { counterNumber,
 }
 
 /** Closes a WAITING/SERVING token (restricted to departmentId when given); returns its appointment id, or null. */
+/** The appointment behind a queue token id, or the id itself when it is an appointment id. */
+export async function appointmentIdOf(id, client) {
+  const row = await one("SELECT appointment_id FROM queue_tokens WHERE id = $1", [id], client);
+  return row ? row.appointment_id : id;
+}
+
 export async function finalize(id, departmentId, status, client) {
   const row = await one(
     `UPDATE queue_tokens SET status = $3, updated_at = now()

@@ -57,7 +57,7 @@ export const useStore = create(
   persist(
     (set, get) => ({
       // The signed-in user's profile, as the server returned it (POST /auth/login, /auth/verify-email,
-      // /auth/google, GET /auth/me). The access token is an HTTP-only cookie the browser sends itself;
+      // GET /auth/me). The access token is an HTTP-only cookie the browser sends itself;
       // it is never stored here. App.jsx re-checks a restored profile with GET /auth/me.
       currentUser: null,
       setCurrentUser: (user) => {

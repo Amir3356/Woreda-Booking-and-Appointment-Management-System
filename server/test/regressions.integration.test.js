@@ -71,7 +71,11 @@ const stubMail = {
   sendPasswordReset: async ({ to, link }) => { sentResets.set(to, link); },
   sendAppointmentDecision: async (m) => { sentDecisions.push(m); },
   sendAppointmentCancelled: async (m) => { sentCancellations.push(m); },
+  sendQueuePositionUpdate: async (m) => { sentPositions.push(m); },
+  sendServiceCompleted: async (m) => { sentCompletions.push(m); },
 };
+const sentPositions = []; // "your queue position has been updated" emails
+const sentCompletions = []; // "service completed" emails to department officers
 const sentCancellations = []; // cancellation emails to department officers
 const sentDecisions = []; // approve / reject emails to citizens
 const sentResets = new Map(); // email -> password reset link
@@ -620,11 +624,6 @@ test("five wrong codes withdraw the code", { skip }, async () => {
   assert.equal(late.status, 401, "the right code no longer works once withdrawn");
 });
 
-test("Google sign-in is refused when no Google client ID is configured", { skip: skip || (config.googleClientId ? "Google client ID is configured" : false) }, async () => {
-  const r = await api("POST", "/auth/google", { body: { credential: "x".repeat(40) } });
-  assert.equal(r.status, 503, JSON.stringify(r.json));
-});
-
 test("staff invitation: admin creates staff without a password, the emailed link sets it once and signs in", { skip }, async () => {
   const email = "invited-officer@test.local";
   const created = await api("POST", "/admin/users/provision", {
@@ -807,4 +806,240 @@ test("a citizen's cancellation is emailed to the department's officers for that 
   assert.equal((await api("POST", `/appointments/${b.json.data.id}/cancel`, { token: ctx.officer })).status, 200);
   await new Promise((res) => setTimeout(res, 200));
   assert.ok(!sentCancellations.some((m) => m.referenceNumber === b.json.data.referenceNumber));
+});
+
+test("background email queue: sends, retries a failure later, gives up on permanent refusals, drops expired messages", { skip }, async () => {
+  const { createEmailQueue } = await import("../services/emailQueue.service.js");
+  const jobs = await import("../repositories/emailJob.repository.js");
+  const { query } = await import("../config/database.js");
+  const quiet = { info() {}, warn() {}, error() {} };
+  const delivered = [];
+  let failNext = null;
+  const queue = createEmailQueue({
+    logger: quiet,
+    pollMs: 0,
+    send: async (m) => {
+      if (failNext) { const e = failNext; failNext = null; throw e; }
+      delivered.push(m);
+    },
+  });
+  const msg = (to) => ({ to, subject: "Test", text: "Hello", html: "<p>Hello</p>" });
+
+  // Sent at once; the stored body is cleared afterwards.
+  const ok = await queue.enqueue(msg("ok@test.local"), { kind: "test" });
+  await queue.runOnce();
+  assert.deepEqual(delivered.map((m) => m.to), ["ok@test.local"]);
+  const sent = await jobs.findById(ok);
+  assert.equal(sent.status, "sent");
+  assert.equal(sent.message, null);
+
+  // A temporary failure (mail server down) is retried later, then delivered.
+  failNext = Object.assign(new Error("connection refused"), { code: "ECONNREFUSED" });
+  const flaky = await queue.enqueue(msg("flaky@test.local"), { kind: "test" });
+  await queue.runOnce();
+  let job = await jobs.findById(flaky);
+  assert.equal(job.status, "queued");
+  assert.equal(job.attempts, 1);
+  assert.match(job.last_error, /connection refused/);
+  assert.ok(new Date(job.run_at) > new Date(), "retry is scheduled for later");
+  await query("UPDATE email_jobs SET run_at = now() WHERE id = $1", [flaky]); // pretend the delay passed
+  await queue.runOnce();
+  assert.equal((await jobs.findById(flaky)).status, "sent");
+  assert.ok(delivered.some((m) => m.to === "flaky@test.local"));
+
+  // A permanent refusal (no such mailbox) is not retried.
+  failNext = Object.assign(new Error("550 No such user"), { responseCode: 550 });
+  const bad = await queue.enqueue(msg("nobody@test.local"), { kind: "test" });
+  await queue.runOnce();
+  job = await jobs.findById(bad);
+  assert.equal(job.status, "failed");
+  assert.equal(job.message, null);
+
+  // A message that expired before it could go out (e.g. a verification code) is never sent.
+  const late = await queue.enqueue(msg("late@test.local"), { kind: "test", expiresInSeconds: 60 });
+  await query("UPDATE email_jobs SET expires_at = now() - interval '1 second' WHERE id = $1", [late]);
+  await queue.runOnce();
+  assert.equal((await jobs.findById(late)).status, "expired");
+  assert.ok(!delivered.some((m) => m.to === "late@test.local"));
+  await queue.stop();
+});
+
+test("mail service with a queue: send* methods only queue the message, with the link's expiry", { skip }, async () => {
+  const { createMailService } = await import("../services/mail.service.js");
+  const queued = [];
+  const mail = createMailService({
+    smtp: {}, isProduction: false, logger: { info() {}, warn() {}, error() {} },
+    queue: { enqueue: async (message, opts) => { queued.push({ message, opts }); } },
+  });
+  await mail.sendPasswordReset({ to: "a@test.local", fullName: "A", link: "http://x/reset-password?token=t", expiresInMinutes: 60 });
+  await mail.sendVerificationCode({ to: "b@test.local", fullName: "B", code: "123456", expiresInMinutes: 10 });
+  assert.deepEqual(queued.map((q) => q.opts), [
+    { kind: "password-reset", expiresInSeconds: 3600 },
+    { kind: "verification-code", expiresInSeconds: 600 },
+  ]);
+  assert.match(queued[0].message.html, /Reset my password/);
+});
+
+// ---- Queue positions (services/queuePosition.service.js) ---------------------------------------
+const settle = () => new Promise((r) => setTimeout(r, 150)); // background emails are queued after the response
+
+async function queuePositionsOf(ids) {
+  const { query } = await import("../config/database.js");
+  const { rows: list } = await query("SELECT id, queue_position FROM appointments WHERE id = ANY($1)", [ids]);
+  return Object.fromEntries(list.map((r) => [r.id, r.queue_position]));
+}
+
+test("queue positions: approve numbers the queue, a cancellation and a completed service move the others up, each moved citizen is emailed once", { skip }, async () => {
+  const date = futureDate(60);
+  sentPositions.length = 0; // earlier tests move other days' queues
+  const people = [];
+  for (const [i, name, slot] of [[1, "Citizen A", "09:00 AM"], [2, "Citizen B", "09:30 AM"], [3, "Citizen C", "10:00 AM"], [4, "Citizen D", "10:30 AM"]]) {
+    const email = `queue-${i}@test.local`;
+    const token = await registerCitizen(name, email);
+    const booked = await api("POST", "/appointments", { token, body: { serviceId: ctx.serviceId, date, timeSlot: slot } });
+    assert.equal(booked.status, 201, JSON.stringify(booked.json));
+    people.push({ name, email, token, id: booked.json.data.id, ref: booked.json.data.referenceNumber });
+  }
+  const [A, B, C, D] = people;
+  const ids = people.map((p) => p.id);
+  assert.deepEqual(Object.values(await queuePositionsOf(ids)), [null, null, null, null], "pending: no place yet");
+
+  // Approve in order: #1..#4, each told their place in the approval email.
+  for (const p of people) {
+    const r = await api("PATCH", `/appointments/${p.id}/status`, { token: ctx.officer, body: { status: "APPROVED" } });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+  }
+  await settle();
+  let pos = await queuePositionsOf(ids);
+  assert.deepEqual([pos[A.id], pos[B.id], pos[C.id], pos[D.id]], [1, 2, 3, 4]);
+  assert.equal(sentDecisions.find((m) => m.referenceNumber === D.ref)?.queuePosition, 4, "approval email carries the place");
+  assert.deepEqual(sentPositions.filter((m) => people.some((p) => p.ref === m.referenceNumber)), [], "approving later times moves nobody");
+
+  // The citizen sees the place on their dashboard.
+  const mine = await api("GET", "/queue/me", { token: C.token });
+  const cRow = mine.json.data.notCheckedIn.find((x) => x.appointmentId === C.id);
+  assert.equal(cRow.position, 3);
+  assert.equal(cRow.citizensAhead, 2);
+  assert.equal(cRow.totalInQueue, 4);
+
+  // B cancels: A #1, C #2, D #3. C and D are emailed (A is not); the department is told.
+  const cancelled = await api("POST", `/appointments/${B.id}/cancel`, { token: B.token });
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.json));
+  assert.equal(cancelled.json.data.queueUpdated, 2);
+  await settle();
+  pos = await queuePositionsOf(ids);
+  assert.deepEqual([pos[A.id], pos[B.id], pos[C.id], pos[D.id]], [1, null, 2, 3]);
+  assert.deepEqual(
+    sentPositions.map((m) => [m.referenceNumber, m.previousPosition, m.newPosition]).sort(),
+    [[C.ref, 3, 2], [D.ref, 4, 3]].sort(),
+  );
+  assert.equal(sentPositions.find((m) => m.referenceNumber === C.ref).to, C.email);
+  assert.equal(sentPositions.find((m) => m.referenceNumber === C.ref).status, "Approved");
+  assert.ok(sentCancellations.some((m) => m.referenceNumber === B.ref), "department told of the cancellation");
+
+  // The department head completes A's service: C #1, D #2, both emailed; the department is told.
+  sentPositions.length = 0;
+  const done = await api("PATCH", `/queue/${A.id}/status`, { token: ctx.officer, body: { status: "COMPLETED" } });
+  assert.equal(done.status, 200, JSON.stringify(done.json));
+  assert.equal(done.json.data.queueUpdated, 2);
+  assert.equal(done.json.data.remainingInQueue, 2);
+  assert.match(done.json.message, /Service completed\. 2 citizens moved up/);
+  await settle();
+  pos = await queuePositionsOf(ids);
+  assert.deepEqual([pos[A.id], pos[C.id], pos[D.id]], [null, 1, 2]);
+  assert.deepEqual(
+    sentPositions.map((m) => [m.referenceNumber, m.previousPosition, m.newPosition]).sort(),
+    [[C.ref, 2, 1], [D.ref, 3, 2]].sort(),
+  );
+  const completion = sentCompletions.find((m) => m.referenceNumber === A.ref);
+  assert.ok(completion, "department told the service was completed");
+  assert.equal(completion.remainingInQueue, 2);
+
+  // Completing again changes nothing and emails nobody (no duplicates).
+  sentPositions.length = 0;
+  const again = await api("PATCH", `/queue/${A.id}/status`, { token: ctx.officer, body: { status: "COMPLETED" } });
+  assert.equal(again.status, 200);
+  await settle();
+  assert.equal(sentPositions.length, 0);
+});
+
+test("queue positions: an earlier time approved later goes before the later ones; simultaneous approvals never share a place", { skip }, async () => {
+  const date = futureDate(61);
+  const slots = ["11:00 AM", "11:30 AM", "13:00 PM", "13:30 PM", "14:00 PM", "08:30 AM"];
+  const people = [];
+  for (const [i, slot] of slots.entries()) {
+    const email = `queue-par-${i}@test.local`;
+    const token = await registerCitizen(`Parallel ${i}`, email);
+    const booked = await api("POST", "/appointments", { token, body: { serviceId: ctx.serviceId, date, timeSlot: slot } });
+    assert.equal(booked.status, 201, JSON.stringify(booked.json));
+    people.push({ id: booked.json.data.id, ref: booked.json.data.referenceNumber, slot });
+  }
+  const early = people.pop(); // 08:30, approved last
+
+  // Five approvals at the same moment: places 1..5, no duplicates, in time order.
+  const results = await Promise.all(people.map((p) => api("PATCH", `/appointments/${p.id}/status`, { token: ctx.officer, body: { status: "APPROVED" } })));
+  assert.deepEqual(results.map((r) => r.status), [200, 200, 200, 200, 200]);
+  let pos = await queuePositionsOf(people.map((p) => p.id));
+  assert.deepEqual(people.map((p) => pos[p.id]), [1, 2, 3, 4, 5]);
+
+  // The 08:30 appointment is approved now: it takes #1 and everyone else moves down one, and is told.
+  sentPositions.length = 0;
+  const r = await api("PATCH", `/appointments/${early.id}/status`, { token: ctx.officer, body: { status: "APPROVED" } });
+  assert.equal(r.status, 200);
+  await settle();
+  pos = await queuePositionsOf([early.id, ...people.map((p) => p.id)]);
+  assert.equal(pos[early.id], 1);
+  assert.deepEqual(people.map((p) => pos[p.id]), [2, 3, 4, 5, 6]);
+  assert.equal(sentPositions.length, 5);
+  assert.ok(!sentPositions.some((m) => m.referenceNumber === early.ref), "the approved citizen gets the approval email instead");
+  assert.equal(sentDecisions.find((m) => m.referenceNumber === early.ref)?.queuePosition, 1);
+});
+
+test("track: anyone can look a booking up by reference (name shortened); email lookup only finds your own", { skip }, async () => {
+  const booked = await api("POST", "/appointments", { token: ctx.otherCitizen, body: { serviceId: ctx.serviceId, date: futureDate(70), timeSlot: "09:00 AM" } });
+  assert.equal(booked.status, 201, JSON.stringify(booked.json));
+  const ref = booked.json.data.referenceNumber;
+
+  const anon = await api("GET", `/appointments/track?ref=${ref.toLowerCase()}`);
+  assert.equal(anon.status, 200, JSON.stringify(anon.json));
+  assert.equal(anon.json.data.citizenName, "Other C.");
+  assert.equal(anon.json.data.owner, false);
+  assert.equal(anon.json.data.citizenEmail, undefined);
+  assert.equal(anon.json.data.status, "PENDING");
+
+  const owner = await api("GET", `/appointments/track?ref=${ref}`, { token: ctx.otherCitizen });
+  assert.equal(owner.json.data.citizenName, "Other Citizen");
+  assert.equal(owner.json.data.owner, true);
+
+  // Someone else's email finds nothing, signed out or as another citizen; your own email works.
+  assert.equal((await api("GET", "/appointments/track?ref=other-citizen@test.local")).status, 404);
+  assert.equal((await api("GET", "/appointments/track?ref=other-citizen@test.local", { token: ctx.citizen })).status, 404);
+  const mine = await api("GET", "/appointments/track?ref=other-citizen@test.local", { token: ctx.otherCitizen });
+  assert.equal(mine.status, 200);
+  assert.equal((await api("GET", "/appointments/track?ref=WRD-00000000-0000")).status, 404);
+});
+
+test("sessions end at once when the admin deactivates or deletes the account", { skip }, async () => {
+  const email = "short-lived-officer@test.local";
+  const created = await api("POST", "/admin/users/provision", {
+    token: ctx.admin,
+    body: { fullName: "Short Lived", email, password: "Officer#123", role: "Department Officer", departmentId: ctx.departmentId, serviceIds: [ctx.serviceId] },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const id = created.json.data.id;
+  const session = (await api("POST", "/auth/login", { body: { email, password: "Officer#123" } })).token;
+  assert.equal((await api("GET", "/auth/me", { token: session })).status, 200);
+
+  // Deactivated: the existing session stops working (no waiting for the token to expire).
+  const off = await api("PATCH", `/admin/users/${id}/status`, { token: ctx.admin });
+  assert.equal(off.status, 200, JSON.stringify(off.json));
+  assert.equal((await api("GET", "/auth/me", { token: session })).status, 401);
+  assert.equal((await api("GET", "/appointments", { token: session })).status, 401);
+
+  // Re-activated: a new sign-in works; then deleted: that session ends too.
+  assert.equal((await api("PATCH", `/admin/users/${id}/status`, { token: ctx.admin })).status, 200);
+  const again = (await api("POST", "/auth/login", { body: { email, password: "Officer#123" } })).token;
+  assert.equal((await api("GET", "/auth/me", { token: again })).status, 200);
+  assert.equal((await api("DELETE", `/admin/users/${id}`, { token: ctx.admin })).status, 200);
+  assert.equal((await api("GET", "/auth/me", { token: again })).status, 401);
 });

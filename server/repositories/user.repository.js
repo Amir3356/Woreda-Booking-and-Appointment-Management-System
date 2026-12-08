@@ -37,7 +37,7 @@ export async function exists(id) {
 }
 
 /**
- * Inserts a user and returns it. passwordHash is null for a Google-only account; emailVerified is
+ * Inserts a user and returns it. passwordHash is null for invited staff (until they set one); emailVerified is
  * false for a citizen who still has to enter the emailed code.
  */
 export async function create(u) {
@@ -50,11 +50,6 @@ export async function create(u) {
       u.emailVerified ?? false, u.authProvider ?? "password", u.googleSub ?? null],
   );
   return fromRow(row);
-}
-
-/** Lookup by Google account id (includes passwordHash). */
-export async function findByGoogleSub(sub) {
-  return fromRow(await one(`${SELECT_WITH_DEPARTMENT} WHERE u.google_sub = $1`, [sub]));
 }
 
 /**
@@ -80,14 +75,9 @@ export async function activateInvitedStaff(id, passwordHash) {
   return rowCount === 1;
 }
 
-/** Marks the email address of an account as verified (OTP entered, or confirmed by Google). */
+/** Marks the email address of an account as verified (OTP entered). */
 export async function markEmailVerified(id) {
   await query("UPDATE users SET email_verified = true, updated_at = now() WHERE id = $1", [id]);
-}
-
-/** Links a Google account to an existing account; signing in with Google proves the email too. */
-export async function linkGoogle(id, sub) {
-  await query("UPDATE users SET google_sub = $2, email_verified = true, updated_at = now() WHERE id = $1", [id, sub]);
 }
 
 /** A citizen who registered but never verified signs up again: new name and password, same account. */

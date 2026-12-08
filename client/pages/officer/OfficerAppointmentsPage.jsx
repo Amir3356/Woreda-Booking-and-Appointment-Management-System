@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { toast } from "sonner";
 import { useStore } from "@/context";
-import { authApi } from "@/api";
+import { authApi, queueApi } from "@/api";
 import { DataTable } from "@/components/ui";
 import StatusBadge from "@/components/ui/StatusBadge";
 import { formatDate } from "@/utils";
@@ -16,7 +16,22 @@ import {
   Filter,
   Search,
   ChevronRight,
+  CheckCheck,
 } from "lucide-react";
+
+/** "09:00 AM" / "13:30 PM" / "01:30 PM" -> minutes since midnight, for sorting. */
+function slotSortKey(slot) {
+  const m = /^(\d{1,2}):(\d{2})\s*(AM|PM)?/i.exec(String(slot || ""));
+  if (!m) return 9999;
+  let h = Number(m[1]);
+  const suffix = (m[3] || "").toUpperCase();
+  if (suffix === "PM" && h < 12) h += 12;
+  if (suffix === "AM" && h === 12) h = 0;
+  return h * 60 + Number(m[2]);
+}
+
+// Appointments that hold a place in the department's queue for their day (server: queuePosition).
+const IN_QUEUE = new Set(["APPROVED", "CHECKED_IN", "IN_PROGRESS"]);
 
 export default function OfficerAppointmentsPage() {
   const {
@@ -175,6 +190,35 @@ export default function OfficerAppointmentsPage() {
     }
   };
 
+  // Complete Service: the citizen leaves the queue; everyone after them moves up and is emailed.
+  const handleCompleteService = async (e, apt) => {
+    e.stopPropagation();
+    setBusyId(apt.id);
+    try {
+      const { data } = await queueApi.finalize(apt.id, "COMPLETED");
+      const moved = data?.queueUpdated || 0;
+      toast.success(
+        `Service completed for ${apt.citizenName}.` +
+          (moved ? ` ${moved} citizen${moved === 1 ? "" : "s"} moved up in the queue and ${moved === 1 ? "was" : "were"} emailed the new position.` : ""),
+        { duration: 6000 },
+      );
+    } catch (err) {
+      toast.error(
+        err?.status === 409
+          ? err.message || "This appointment can no longer be completed."
+          : err?.status === 403 || err?.status === 404
+            ? "This appointment belongs to another department."
+            : err instanceof TypeError
+              ? "Could not reach the server. Check your connection and try again."
+              : err?.message || "Failed to complete the service.",
+        { duration: 5000 },
+      );
+    } finally {
+      setBusyId(null);
+      loadAppointments?.().catch(() => {});
+    }
+  };
+
   const handleOpenReject = (e, apt) => {
     e.stopPropagation();
     setRejectTarget(apt);
@@ -302,6 +346,25 @@ export default function OfficerAppointmentsPage() {
   // Appointment table columns
   const appointmentColumns = [
     {
+      id: "queuePosition",
+      header: "Queue #",
+      accessorFn: (row) => (row.queuePosition != null ? Number(row.queuePosition) : 9999),
+      meta: { className: "text-center", headerClassName: "text-center" },
+      cell: ({ row }) => {
+        const pos = row.original.queuePosition;
+        return pos != null && IN_QUEUE.has(row.original.status) ? (
+          <span
+            className="inline-flex items-center justify-center min-w-[2.25rem] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-extrabold tabular-nums"
+            title={`Place #${pos} in the department's queue for this day`}
+          >
+            #{pos}
+          </span>
+        ) : (
+          <span className="text-xs text-slate-400" title="Not in the queue (pending, finished, rejected or cancelled)">—</span>
+        );
+      },
+    },
+    {
       id: "citizen",
       accessorKey: "citizenName",
       header: "Citizen Name",
@@ -312,7 +375,7 @@ export default function OfficerAppointmentsPage() {
         return (
           <>
             <div className="font-bold text-slate-900">{apt.citizenName}</div>
-            <span className="text-[10px] text-slate-500 font-normal">{apt.citizenEmail}</span>
+            <span className="apt-citizen-email text-[10px] text-slate-500 font-normal">{apt.citizenEmail}</span>
           </>
         );
       },
@@ -352,18 +415,17 @@ export default function OfficerAppointmentsPage() {
         ),
     },
     {
-      id: "appointmentDate",
-      accessorKey: "date",
-      header: "Appointment Date",
-      meta: { className: "text-slate-900 font-semibold whitespace-nowrap" },
-      cell: ({ row }) => formatDate(row.original.date),
-    },
-    {
-      id: "appointmentTime",
-      accessorKey: "timeSlot",
-      header: "Appointment Time",
-      meta: { className: "text-blue-700 font-bold whitespace-nowrap" },
-      cell: ({ row }) => row.original.timeSlot,
+      // Date with the time underneath (one column, so the table fits a laptop screen); sorts by both.
+      id: "appointment",
+      accessorFn: (apt) => `${apt.date || ""} ${String(slotSortKey(apt.timeSlot)).padStart(4, "0")}`,
+      header: "Appointment",
+      meta: { className: "whitespace-nowrap" },
+      cell: ({ row }) => (
+        <div>
+          <div className="text-slate-900 font-semibold">{formatDate(row.original.date)}</div>
+          <div className="text-blue-700 font-bold text-[11px] mt-0.5">{row.original.timeSlot}</div>
+        </div>
+      ),
     },
     {
       id: "requestedAt",
@@ -433,7 +495,7 @@ export default function OfficerAppointmentsPage() {
       cell: ({ row }) => {
         const apt = row.original;
         return apt.status === "PENDING" ? (
-          <div className="flex items-center justify-center gap-1.5">
+          <div className="apt-decision">
             <button
               type="button"
               onClick={(e) => handleApprove(e, apt)}
@@ -455,6 +517,17 @@ export default function OfficerAppointmentsPage() {
               Reject
             </button>
           </div>
+        ) : IN_QUEUE.has(apt.status) ? (
+          <button
+            type="button"
+            onClick={(e) => handleCompleteService(e, apt)}
+            disabled={busyId === apt.id}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white border border-emerald-700 text-[11px] font-bold cursor-pointer disabled:opacity-60 disabled:cursor-wait transition-colors whitespace-nowrap"
+            title="Mark this citizen's service as completed: the queue moves up and the next citizens are emailed"
+          >
+            <CheckCheck className="w-3.5 h-3.5" />
+            {busyId === apt.id ? "Completing…" : "Complete Service"}
+          </button>
         ) : apt.status === "CANCELLED" ? (
           <span
             className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-600"
@@ -464,8 +537,8 @@ export default function OfficerAppointmentsPage() {
             Cancelled
           </span>
         ) : (
-          <span className="text-[11px] text-slate-400" title="Only pending bookings can be decided">
-            Decided
+          <span className="text-[11px] text-slate-400" title="Nothing left to do for this appointment">
+            {apt.status === "COMPLETED" ? "Served" : apt.status === "NO_SHOW" ? "No-show" : "Decided"}
           </span>
         );
       },
@@ -557,13 +630,13 @@ export default function OfficerAppointmentsPage() {
       </div>
 
       {/* 5. Citizen Appointments Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden officer-apt-table">
         <DataTable
           data={filtered}
           columns={appointmentColumns}
           getRowId={(apt) => apt.id}
           itemLabel="appointments"
-          minWidth="1040px"
+          minWidth="960px"
           emptyState={
             <div className="text-slate-400 py-8">
               <AlertCircle className="w-8 h-8 text-slate-300 mx-auto mb-2" />

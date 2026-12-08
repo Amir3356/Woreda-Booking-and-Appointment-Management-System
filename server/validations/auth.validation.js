@@ -46,8 +46,3 @@ export const acceptInvitationSchema = z.object({
 export const forgotPasswordSchema = z.object({ email });
 export const resetPasswordQuery = z.object({ token: resetToken });
 export const resetPasswordSchema = acceptInvitationSchema.extend({ token: resetToken });
-
-// The ID token ("credential") from the Google Identity Services button.
-export const googleSchema = z.object({
-  credential: z.string({ error: "Google credential is required." }).min(20, { error: "Google credential is required." }).max(4096),
-});

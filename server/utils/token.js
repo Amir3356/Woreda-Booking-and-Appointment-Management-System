@@ -1,5 +1,5 @@
 // Access JWTs: HS256 with name, role, dept (omitted when empty), srvs, iss, sub, iat, exp and a 16-hex jti.
-// The same token is issued for every sign-in method (email + password, email OTP, Google), so all of
+// The same token is issued for every sign-in method (email + password, email OTP, password reset, staff invitation), so all of
 // them go through the same authorization (middleware/jwt.js → CASL abilities).
 import { randomBytes } from "node:crypto";
 import jwt from "jsonwebtoken";

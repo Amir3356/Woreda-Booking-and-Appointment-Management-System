@@ -122,19 +122,18 @@ export default function AdminAuditPage() {
   }, [cursor, action, departmentId, search]);
 
   // Live: reload the page shown when entries are added (new entries appear on the first page; a
-  // later page keeps its rows because it is anchored to a cursor). 3 s polling is the fallback.
+  // later page keeps its rows because it is anchored to a cursor). Pushed over the WebSocket, no
+  // polling; after a dropped connection is restored ("reconnected") the page reloads once.
   useEffect(() => {
     load();
     const refresh = () => load(true);
     const offAudit = subscribe("audit.changed", refresh);
     const offAppt = subscribe("appointments.changed", refresh);
     const offReconnect = subscribe("reconnected", refresh);
-    const interval = setInterval(refresh, 3000);
     return () => {
       offAudit();
       offAppt();
       offReconnect();
-      clearInterval(interval);
     };
   }, [load]);
 

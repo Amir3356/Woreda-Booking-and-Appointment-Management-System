@@ -1,11 +1,16 @@
 import Link from "@/components/ui/Link";
-import { usePathname } from "@/hooks";
+import { usePathname, useWorkingHours } from "@/hooks";
 import { useState } from "react";
 import { Calendar, Building, Menu, X } from "lucide-react";
 import RoleSwitcher from "@/components/ui/RoleSwitcher";
 import { useStore } from "@/context";
 
 export default function Navbar() {
+  // From Admin > Schedule Management: "Monday – Friday (08:30 AM – 05:30 PM)"; hidden until set.
+  const { hours: workingHours } = useWorkingHours();
+  const officeHours = workingHours.length === 1
+    ? `${workingHours[0].days} (${workingHours[0].span})`
+    : workingHours.length > 1 ? "vary by department" : "";
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { currentUser } = useStore();
@@ -37,7 +42,7 @@ export default function Navbar() {
             <span>Federal Democratic Republic of Ethiopia — Woreda Public Administration Portal</span>
           </div>
           <div className="hidden md:flex items-center gap-4 text-slate-300">
-            <span>Office Hours: Mon - Fri (08:30 - 17:30)</span>
+            {officeHours && <span>Office Hours: {officeHours}</span>}
             <span>Hotline: 9840</span>
           </div>
         </div>

@@ -7,7 +7,7 @@ export function createAppointmentController(appointmentService) {
       ok(res, 201, "Appointment booked successfully.", await appointmentService.book(req.caller, req.body));
     },
     async track(req, res) {
-      ok(res, 200, "Appointment found.", await appointmentService.track(req.validatedQuery.ref));
+      ok(res, 200, "Appointment found.", await appointmentService.track(req.caller, req.validatedQuery.ref));
     },
     async mine(req, res) {
       ok(res, 200, "Appointments retrieved successfully.", await appointmentService.mine(req.caller, req.validatedQuery));

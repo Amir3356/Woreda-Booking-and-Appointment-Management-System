@@ -46,12 +46,6 @@ export function createAuthController(authService) {
       ok(res, 200, "Authentication successful.", startSession(res, result));
     },
 
-    async google(req, res) {
-      const result = await authService.google(req.body);
-      ok(res, result.created ? 201 : 200, result.created ? "Account created with Google." : "Signed in with Google.",
-        { ...startSession(res, result), created: result.created });
-    },
-
     /** Staff invitation link: whose account it is (shown on the "choose your password" page). */
     async invitation(req, res) {
       ok(res, 200, "Invitation is valid.", await authService.invitation(req.validatedQuery.token));

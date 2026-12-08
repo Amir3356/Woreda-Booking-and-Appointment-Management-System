@@ -1,7 +1,10 @@
 import Link from "@/components/ui/Link";
 import { Building, Phone, Mail, MapPin, Clock, ShieldCheck } from "lucide-react";
+import { useWorkingHours } from "@/hooks";
 
 export default function Footer() {
+  // From Admin > Schedule Management (Working Days, Opening / Closing Time, Lunch Break).
+  const { status, hours } = useWorkingHours();
   return (
     <footer className="border-t border-slate-200 bg-slate-900 text-slate-300">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
@@ -97,10 +100,18 @@ export default function Footer() {
             <div className="space-y-2.5 text-xs text-slate-400">
               <div className="flex items-start gap-2">
                 <Clock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-white font-medium">Monday – Friday</p>
-                  <p>08:30 AM – 12:30 PM</p>
-                  <p>01:30 PM – 05:30 PM</p>
+                <div className="space-y-2">
+                  {status === "loading" && !hours.length && <p>Loading working hours…</p>}
+                  {status !== "loading" && !hours.length && <p>Working hours will be published soon.</p>}
+                  {hours.map((h, i) => (
+                    <div key={i}>
+                      {h.label && <p className="text-slate-300 font-medium">{h.label}</p>}
+                      <p className="text-white font-medium">{h.days}</p>
+                      {h.ranges.map((r) => (
+                        <p key={r}>{r}</p>
+                      ))}
+                    </div>
+                  ))}
                 </div>
               </div>
               <div className="flex items-center gap-2">

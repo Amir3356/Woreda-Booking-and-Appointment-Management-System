@@ -81,7 +81,6 @@ export const AUTH_RATE_LIMITS = {
   "/auth/register": perWindow(10, 15 * 60, "Too many sign-ups from this network."),
   "/auth/verify-email": perWindow(10, 60, "Too many verification attempts from this network."),
   "/auth/resend-code": perWindow(5, 15 * 60, "Too many code requests from this network."),
-  "/auth/google": perWindow(10, 60, "Too many sign-in attempts from this network."),
   "/auth/logout": perWindow(30, 60, "Too many requests."),
   "/auth/invitation": perWindow(20, 60, "Too many requests from this network."),
   "/auth/accept-invitation": perWindow(10, 60, "Too many attempts from this network."),

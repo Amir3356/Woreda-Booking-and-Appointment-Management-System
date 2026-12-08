@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { usePathname } from "@/hooks";
-import { Bell, Clock, CheckCheck } from "lucide-react";
+import { Bell, Clock, CheckCheck, Menu } from "lucide-react";
+import { mobileNav, useMobileNavOpen } from "./mobileNav";
 import RoleSwitcher from "@/components/ui/RoleSwitcher";
 import { useStore } from "@/context";
 
@@ -16,6 +17,7 @@ export default function DashboardHeader({ title, subtitle, showNotifications }) 
 
   const { notifications, markNotificationAsRead, markAllNotificationsAsRead, currentUser } = useStore();
   const [notifOpen, setNotifOpen] = useState(false);
+  const menuOpen = useMobileNavOpen();
   const dropdownRef = useRef(null);
 
   // Filter notifications relevant to current user or role
@@ -36,8 +38,19 @@ export default function DashboardHeader({ title, subtitle, showNotifications }) 
 
   return (
     <header className="h-16 bg-white border-b border-slate-200 px-6 flex items-center justify-between sticky top-0 z-30 shadow-xs">
+      {/* Menu button: opens the navigation drawer on screens where the sidebar is hidden */}
+      <button
+        type="button"
+        onClick={mobileNav.toggle}
+        className="dashboard-menu-button"
+        aria-label="Open menu"
+        aria-controls="dashboard-sidebar"
+        aria-expanded={menuOpen}
+      >
+        <Menu aria-hidden="true" />
+      </button>
       {/* Title & Context */}
-      <div>
+      <div className="flex-1 min-w-0">
         {title && <h1 className="text-base font-bold text-slate-900 leading-tight">{title}</h1>}
         {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
       </div>

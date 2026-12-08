@@ -18,7 +18,8 @@ try {
   process.exit(1);
 }
 
-const { app, realtimeService } = createApp();
+const { app, realtimeService, emailQueue } = createApp();
+emailQueue?.start(); // background email worker
 const server = app.listen(config.port, () => logger.info({ url: `http://localhost:${config.port}/api/v1` }, "listening"));
 server.keepAliveTimeout = 65000;
 
@@ -39,6 +40,7 @@ async function shutdown(signal) {
   logger.info({ signal }, "shutting down");
   realtimeService.close();
   server.close();
+  await emailQueue?.stop().catch((err) => logger.error({ err: err.message }, "stopping the email queue"));
   await closeDatabase().catch((err) => logger.error({ err: err.message }, "closing database"));
   logger.info("stopped");
   process.exit(0);

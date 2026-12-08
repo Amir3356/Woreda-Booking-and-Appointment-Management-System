@@ -1,6 +1,7 @@
 import Navbar from "@/layout/Navbar";
 import Footer from "@/layout/Footer";
 import { useStore } from "@/context";
+import { useWorkingHours, hoursForDepartment } from "@/hooks";
 import Link from "@/components/ui/Link";
 import {
   Mail,
@@ -11,6 +12,8 @@ import {
 } from "lucide-react";
 
 export default function DepartmentsPage() {
+  // Working hours per department, from Admin > Schedule Management (live).
+  const { schedules } = useWorkingHours();
   const { departments = [], services = [] } = useStore();
 
   return (
@@ -74,10 +77,7 @@ export default function DepartmentsPage() {
                           </a>
                         </div>
                       )}
-                      <div className="flex items-center gap-2">
-                        <Clock className="w-4 h-4 text-amber-600 shrink-0" />
-                        <span>Mon – Fri: 08:30 – 17:30</span>
-                      </div>
+                      <DepartmentHours schedules={schedules} departmentId={dept.id} />
                     </div>
 
                     {/* Services List Preview */}
@@ -114,3 +114,13 @@ export default function DepartmentsPage() {
   );
 }
 
+/** A department's working hours: its own schedule, else the Woreda-wide one. */
+function DepartmentHours({ schedules, departmentId }) {
+  const h = hoursForDepartment(schedules, departmentId);
+  return (
+    <div className="flex items-start gap-2">
+      <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+      <span>{h ? `${h.days}: ${h.ranges.join(", ")}` : "Working hours will be published soon."}</span>
+    </div>
+  );
+}

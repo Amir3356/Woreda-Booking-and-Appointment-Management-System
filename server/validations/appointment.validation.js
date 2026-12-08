@@ -34,7 +34,7 @@ export const rescheduleSchema = z.object({
   reason: optionalText,
 });
 
-export const trackQuery = z.object({ ref: queryRequired("Reference number or email address is required.") });
+export const trackQuery = z.object({ ref: queryRequired("Reference number is required.") });
 
 export const myAppointmentsQuery = z.object({ tab: queryUpper, search: queryText });
 
