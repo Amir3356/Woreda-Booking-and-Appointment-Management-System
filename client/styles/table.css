@@ -235,16 +235,17 @@
 .audit-badge--cancelled   { color: #334155; background: #f1f5f9; border-color: #cbd5e1; }
 .audit-badge--rescheduled { color: #1d4ed8; background: #eff6ff; border-color: #bfdbfe; }
 
-/* Seven columns: tighter cell padding than the default 2rem so Before/After fit beside the rest. */
+/* Seven columns: tighter cell padding than the default 2rem so every column, Date & Time
+   included, fits a 1024-1440px laptop screen without scrolling sideways. */
 .audit-table .data-table thead th,
 .audit-table .data-table tbody td {
-  padding: 0.85rem 1rem;
+  padding: 0.85rem 0.75rem;
   vertical-align: top;
 }
 .audit-table .data-table thead th:first-child,
-.audit-table .data-table tbody td:first-child { padding-left: 1.5rem; }
+.audit-table .data-table tbody td:first-child { padding-left: 1.25rem; }
 .audit-table .data-table thead th:last-child,
-.audit-table .data-table tbody td:last-child { padding-right: 1.5rem; }
+.audit-table .data-table tbody td:last-child { padding-right: 1.25rem; }
 
 /* Before / After snapshot cells */
 .audit-snapshot { white-space: nowrap; }
@@ -295,3 +296,5 @@
   overflow-wrap: anywhere;
 }
 .audit-nowrap { white-space: nowrap; }
+/* Names (citizen, officer, service, department) wrap onto two lines instead of widening the table. */
+.audit-wrap { max-width: 10.5rem; line-height: 1.35; overflow-wrap: anywhere; }

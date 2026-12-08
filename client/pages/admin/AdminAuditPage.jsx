@@ -94,7 +94,7 @@ export default function AdminAuditPage() {
   const [loading, setLoading] = useState(true);
   const request = useRef(0);
 
-  // background: live/polling refresh of the page shown (no loading state, so Previous/Next stay usable).
+  // background: live refresh of the page shown (no loading state, so Previous/Next stay usable).
   const load = useCallback(async (background = false) => {
     const id = ++request.current;
     if (!background) setLoading(true);
@@ -151,7 +151,7 @@ export default function AdminAuditPage() {
       header: "Citizen",
       enableSorting: false,
       cell: ({ row }) => (
-        <div className="audit-nowrap">
+        <div className="audit-wrap">
           <div className="font-semibold text-slate-900">{row.original.citizenName || "—"}</div>
         </div>
       ),
@@ -164,7 +164,7 @@ export default function AdminAuditPage() {
       cell: ({ row }) => {
         const e = row.original;
         return (
-          <div className="audit-nowrap">
+          <div className="audit-wrap">
             <div className="font-semibold text-slate-800">{e.actorName || "System"}</div>
             <div className="text-[11px] text-slate-500">{ROLE_LABEL[e.actorRole] || e.actorRole || "—"}</div>
           </div>
@@ -177,7 +177,7 @@ export default function AdminAuditPage() {
       header: "Service",
       enableSorting: false,
       cell: ({ row }) => (
-        <div className="audit-nowrap">
+        <div className="audit-wrap">
           <div className="font-medium text-slate-800">{row.original.serviceName || "—"}</div>
           {row.original.departmentName && (
             <div className="text-[11px] text-slate-500">{row.original.departmentName}</div>
@@ -318,7 +318,7 @@ export default function AdminAuditPage() {
           pageSize={null}
           itemLabel="entries"
           serverPagination={{ meta: pageMeta, loading, onCursorChange: (next) => setCursor(next || null) }}
-          minWidth="1080px"
+          minWidth="880px"
           emptyState={
             <div className="text-slate-400">
               <ShieldCheck className="w-8 h-8 text-slate-300 mx-auto mb-2" />

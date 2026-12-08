@@ -281,7 +281,7 @@ Requirement IDs are stable so they can be referenced from tests and change reque
 
 | ID | Requirement |
 |---|---|
-| NFR-UX-01 | Every page works at phone width (no sideways page scrolling; the dashboard menu opens as a drawer) and on laptop screens from 1024 px. The officer Appointments table shows every column, including Action, without sideways scrolling at 1024, 1280, 1366 and 1440 px. |
+| NFR-UX-01 | Every page works at phone width (no sideways page scrolling; the dashboard menu opens as a drawer) and on laptop screens from 1024 px. The officer Appointments table (including Action) and the Audit Logs table (including Date & Time) show every column without sideways scrolling at 1024, 1280, 1366 and 1440 px. |
 | NFR-UX-02 | Error and success messages are plain-language toasts; calendar-exception notices stay visible for 6 seconds. |
 | NFR-UX-03 | Status is shown with consistent colours and labels across pages (Pending, Approved, Waiting, Now Serving, Served, Cancelled, No-show). |
 | NFR-UX-04 | Timers are exposed to screen readers as readable text (for example "1 hour 23 minutes until your appointment") and animations respect the reduced-motion preference. |
