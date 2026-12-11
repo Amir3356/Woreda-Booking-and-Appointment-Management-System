@@ -8,3 +8,4 @@ export { appointmentApi } from "./appointmentApi";
 export { queueApi } from "./queueApi";
 export { staffApi, reportApi, settingsApi } from "./adminApi";
 export { auditApi } from "./auditApi";
+export { chatApi } from "./chatApi";

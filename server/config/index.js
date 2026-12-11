@@ -50,6 +50,9 @@ export const config = {
   // Empty (default) = no proxy: X-Forwarded-For is ignored, so clients cannot fake their address.
   trustProxy: env("TRUST_PROXY", ""),
   logLevel: env("LOG_LEVEL", "info"),
+  // Google AI Studio (Gemini) API key for the landing page Hero assistant.
+  geminiApiKey: env("GEMINI_API_KEY", ""),
+  geminiModel: env("GEMINI_MODEL", "gemini-3.5-flash-lite"),
 };
 
 // Anyone who knows the JWT secret can sign a session for any account (the administrator's

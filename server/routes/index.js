@@ -11,6 +11,7 @@ import { createAppointmentRoutes } from "./appointment.routes.js";
 import { createQueueRoutes } from "./queue.routes.js";
 import { createReportRoutes } from "./report.routes.js";
 import { createAuditRoutes } from "./audit.routes.js";
+import { createChatRoutes } from "./chat.routes.js";
 
 export function createRoutes(c) {
   const api = Router();
@@ -25,6 +26,7 @@ export function createRoutes(c) {
   api.use("/queue", createQueueRoutes(c.queue));
   api.use("/reports", createReportRoutes(c.report));
   api.use("/audit-logs", createAuditRoutes(c.audit));
+  api.use("/chat", createChatRoutes(c.chat));
 
   const router = Router();
   router.get("/healthz", c.health.check);

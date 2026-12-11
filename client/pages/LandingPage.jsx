@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "@/components/ui/Link";
+import HeroChatbot from "@/components/HeroChatbot";
 import { useStore } from "@/context";
 import { useWorkingHours } from "@/hooks";
 import {
@@ -127,7 +128,7 @@ function HeroVideos() {
   }, [soundOn, active, reducedMotion]);
 
   return (
-    <div className="lp-hero-media">
+    <div className="lp-hero-media" inert>
       {HERO_VIDEOS.map((src, i) => (
         <video
           key={src}
@@ -138,8 +139,6 @@ function HeroVideos() {
           playsInline
           preload={i === 0 ? "auto" : "metadata"}
           onEnded={() => setActive((i + 1) % HERO_VIDEOS.length)}
-          aria-hidden="true"
-          tabIndex={-1}
         />
       ))}
       <div className="lp-hero-shade" aria-hidden="true" />
@@ -225,6 +224,8 @@ export default function LandingPage() {
                 <ArrowRight aria-hidden="true" />
               </a>
             </div>
+            {/* AI Assistant Chatbot in Hero */}
+            <HeroChatbot />
           </div>
         </section>
 

@@ -29,6 +29,7 @@ import { createScheduleService } from "./services/schedule.service.js";
 import { createAvailabilityService } from "./services/availability.service.js";
 import { createScheduleManagementService } from "./services/scheduleManagement.service.js";
 import { createAuditService } from "./services/audit.service.js";
+import { createChatService } from "./services/chat.service.js";
 import { createAppointmentService } from "./services/appointment.service.js";
 import { createReportService } from "./services/report.service.js";
 import { createQueueService } from "./services/queue.service.js";
@@ -44,6 +45,7 @@ import { createAppointmentController } from "./controllers/appointment.controlle
 import { createQueueController } from "./controllers/queue.controller.js";
 import { createReportController } from "./controllers/report.controller.js";
 import { createAuditController } from "./controllers/audit.controller.js";
+import { createChatController } from "./controllers/chat.controller.js";
 import { createHealthController } from "./controllers/health.controller.js";
 import { createRoutes } from "./routes/index.js";
 
@@ -94,6 +96,7 @@ export function createApp(deps = {}) {
     queue: createQueueController(createQueueService({ events, audit: auditService, positions: queuePositions })),
     report: createReportController(createReportService({ appointmentService })),
     audit: createAuditController(auditService),
+    chat: createChatController(createChatService({ apiKey: config.geminiApiKey, model: config.geminiModel, logger })),
   };
 
   const app = express();
@@ -115,6 +118,7 @@ export function createApp(deps = {}) {
       const limit = AUTH_RATE_LIMITS[path];
       if (limit) app.use(`/api/v1${path}`, rateLimit(limit));
     }
+    app.use("/api/v1/chat", rateLimit({ ratePerSecond: 0.5, burst: 10 }));
   }
   app.use(express.json({ limit: "1mb" }));
   app.use(authenticate(config.jwtSecret, (jti, claims) => authService.isRevoked(jti, claims)));
