@@ -1,13 +1,25 @@
 // Departments and public services.
 import { z } from "zod";
-import { email, optionalText, positiveInt, queryBoolean, queryText, requiredText } from "./common.js";
+import { optionalText, positiveInt, queryBoolean, queryText, requiredText } from "./common.js";
 
 export const departmentSchema = z.object({
   name: requiredText("Department name is required."),
   code: requiredText("Code is required (max 16 characters).").max(16, { error: "Code is required (max 16 characters)." }).toUpperCase(),
   description: optionalText,
   buildingRoom: requiredText("Building/room is required."),
-  contactEmail: email,
+  contactPhone: z
+    .string({ error: "Phone number is required." })
+    .trim()
+    .transform((v) => {
+      const compact = v.replace(/[\s\-()]/g, "");
+      if (/^09\d{8}$/.test(compact)) return `+251${compact.slice(1)}`;
+      if (/^9\d{8}$/.test(compact)) return `+251${compact}`;
+      if (/^2519\d{8}$/.test(compact)) return `+${compact}`;
+      return compact;
+    })
+    .refine((v) => /^\+2519\d{8}$/.test(v), {
+      error: "Phone number must start with +2519 followed by 8 digits (e.g. +251911223344).",
+    }),
   serviceIds: z.preprocess(
     (v) => (typeof v === "string" ? [v] : v == null ? [] : v),
     z.array(z.string().trim())

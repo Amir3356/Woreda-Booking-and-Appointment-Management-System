@@ -19,7 +19,6 @@ export default function Navbar() {
     { href: "/", label: "Home" },
     { href: "/services", label: "Services" },
     { href: "/departments", label: "Departments" },
-    { href: "/track", label: "Track Booking" },
     { href: "/about", label: "About" },
     { href: "/contact", label: "Help & Contact" },
   ];

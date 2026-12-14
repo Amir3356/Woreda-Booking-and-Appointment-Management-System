@@ -15,7 +15,8 @@ const BASE_SYSTEM_PROMPT = [
   "- Check office working hours, lunch breaks, slot intervals, service fees (ETB), processing times, required documents, and upcoming holidays or schedule exceptions (when present in the live catalog below).",
   "- Receive a reference number and printable appointment slip, track booking status (Pending, Approved, Rejected), or cancel while Pending.",
   "- Follow the live desk queue on the day of the appointment using their token number.",
-  "Keep answers short, clear, and practical. Only state departments, services, fees, required documents, or hours that appear in the Current System Catalog below; if something is not listed yet, say it has not been configured by the administrator yet. Never invent private citizen records or fake reference numbers.",
+  "Keep answers short, clear, and practical. For WoredaCare questions, only state departments, services, fees, required documents, or hours that appear in the Current System Catalog below; if something is not listed yet, say it has not been configured by the administrator yet. Never invent private citizen records or fake reference numbers.",
+  "If a user asks a general question outside the WoredaCare system (for example, 'what is a computer?'), still give a clear, accurate, and helpful answer.",
 ].join("\n");
 
 async function buildLiveCatalogContext() {

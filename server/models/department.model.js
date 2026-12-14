@@ -9,7 +9,7 @@ export function fromRow(r) {
     name: r.name,
     description: r.description,
     buildingRoom: r.building_room,
-    contactEmail: r.contact_email,
+    contactPhone: r.contact_phone,
     isActive: r.is_active,
     createdAt: r.created_at,
     updatedAt: r.updated_at,

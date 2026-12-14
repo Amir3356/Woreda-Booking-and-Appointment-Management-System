@@ -41,11 +41,6 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/track" className="hover:text-white transition-colors">
-                  Track Existing Booking
-                </Link>
-              </li>
-              <li>
                 <Link href="/services" className="hover:text-white transition-colors">
                   Service Requirements & Documents
                 </Link>

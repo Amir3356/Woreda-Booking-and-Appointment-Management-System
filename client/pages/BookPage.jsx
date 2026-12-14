@@ -948,13 +948,6 @@ function BookingContent() {
                   <span>View in Citizen Portal</span>
                 </Link>
 
-                <Link
-                  href={`/track?ref=${submittedAppointment.referenceNumber}`}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800"
-                >
-                  <span>Track Status Realtime</span>
-                </Link>
-
                 <button
                   onClick={() => {
                     setStep(1);

@@ -2,6 +2,7 @@ import { useState } from "react";
 import Navbar from "@/layout/Navbar";
 import Footer from "@/layout/Footer";
 import { useStore } from "@/context";
+import { EthiopianFlag } from "@/components/ui";
 import { useWorkingHours } from "@/hooks";
 import { Phone, Mail, MapPin, Clock, Send, CheckCircle2 } from "lucide-react";
 
@@ -74,24 +75,25 @@ export default function ContactPage() {
             {/* Department Desk Contacts */}
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3 text-xs">
               <h3 className="font-bold text-slate-900 text-sm border-b border-slate-100 pb-2">
-                Department Contact Emails
+                Department Desk Numbers
               </h3>
               <div className="space-y-2">
                 {departments.length === 0 ? (
-                  <p className="text-slate-400 text-[11px] italic">No department emails configured yet.</p>
+                  <p className="text-slate-400 text-[11px] italic">No department phone numbers configured yet.</p>
                 ) : (
                   departments.map((dept) => (
                     <div key={dept.id} className="flex items-center justify-between text-slate-600 gap-2">
                       <span className="font-medium truncate max-w-[130px]" title={dept.name}>
                         {dept.name}
                       </span>
-                      {dept.contactEmail ? (
+                      {dept.contactPhone ? (
                         <a
-                          href={`mailto:${dept.contactEmail}`}
-                          className="text-[10px] text-blue-700 font-semibold truncate min-w-0 hover:underline"
-                          title={dept.contactEmail}
+                          href={`tel:${dept.contactPhone}`}
+                          className="inline-flex items-center gap-1.5 text-[10px] text-blue-700 font-semibold font-mono truncate min-w-0 hover:underline"
+                          title={dept.contactPhone}
                         >
-                          {dept.contactEmail}
+                          <EthiopianFlag className="w-3.5 h-2.5 shrink-0 rounded-[2px]" />
+                          <span>{dept.contactPhone}</span>
                         </a>
                       ) : (
                         <span className="text-[10px] text-slate-400 shrink-0">Not set</span>

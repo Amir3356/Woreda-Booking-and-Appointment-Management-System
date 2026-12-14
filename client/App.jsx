@@ -18,7 +18,6 @@ import ServicesPage from "@/pages/ServicesPage";
 import DepartmentsPage from "@/pages/DepartmentsPage";
 import ContactPage from "@/pages/ContactPage";
 import BookPage from "@/pages/BookPage";
-import TrackPage from "@/pages/TrackPage";
 
 // Admin pages
 import AdminDashboardPage from "@/pages/admin/AdminDashboardPage";
@@ -183,7 +182,6 @@ export default function App() {
       <Route path="/departments" element={<DepartmentsPage />} />
       <Route path="/contact" element={<ContactPage />} />
       <Route path="/book" element={<BookPage />} />
-      <Route path="/track" element={<TrackPage />} />
 
       {/* Admin Portal */}
       <Route path="/admin" element={<AdminLayout />}>

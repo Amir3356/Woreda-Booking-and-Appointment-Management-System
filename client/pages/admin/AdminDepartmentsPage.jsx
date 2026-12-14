@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
 import { useStore } from "@/context";
 import { departmentApi } from "@/api";
-import { DataTable } from "@/components/ui";
+import { DataTable, EthiopianFlag } from "@/components/ui";
 import { subscribe } from "@/api/realtime";
 import { describeError } from "@/utils";
 import {
@@ -16,10 +16,17 @@ import {
   RotateCcw,
   ChevronLeft,
   ChevronRight,
-  Mail,
 } from "lucide-react";
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const ETH_MOBILE_RE = /^\+2519\d{8}$/;
+
+function normalizeEthiopianPhone(raw = "") {
+  const compact = String(raw).replace(/[\s\-()]/g, "");
+  if (/^09\d{8}$/.test(compact)) return `+251${compact.slice(1)}`;
+  if (/^9\d{8}$/.test(compact)) return `+251${compact}`;
+  if (/^2519\d{8}$/.test(compact)) return `+${compact}`;
+  return compact;
+}
 
 export default function AdminDepartmentsPage() {
   const {
@@ -157,7 +164,7 @@ export default function AdminDepartmentsPage() {
     code: "",
     description: "",
     buildingRoom: "",
-    contactEmail: "",
+    contactPhone: "",
     serviceId: "",
     serviceIds: [],
   });
@@ -171,7 +178,7 @@ export default function AdminDepartmentsPage() {
       code: "",
       description: "",
       buildingRoom: "",
-      contactEmail: "",
+      contactPhone: "",
       serviceId: "",
       serviceIds: [],
     });
@@ -189,7 +196,7 @@ export default function AdminDepartmentsPage() {
       code: dept.code,
       description: dept.description,
       buildingRoom: dept.buildingRoom,
-      contactEmail: dept.contactEmail || "",
+      contactPhone: dept.contactPhone || "",
       serviceId: deptServiceIds[0] || "",
       serviceIds: deptServiceIds,
     });
@@ -287,14 +294,16 @@ export default function AdminDepartmentsPage() {
       ),
     },
     {
-      id: "email",
-      accessorFn: (d) => d.contactEmail || "",
-      header: "Contact Email",
+      id: "phone",
+      accessorFn: (d) => d.contactPhone || "",
+      header: "Phone Number",
       meta: { className: "text-slate-600" },
       cell: ({ row }) => (
         <div className="flex items-center gap-1.5 text-xs min-w-0">
-          <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-          <span className="truncate" title={row.original.contactEmail || ""}>{row.original.contactEmail || "Not set"}</span>
+          <EthiopianFlag className="w-4 h-2.5 shrink-0 rounded-[2px] shadow-2xs" />
+          <span className="truncate font-mono" title={row.original.contactPhone || ""}>
+            {row.original.contactPhone || "Not set"}
+          </span>
         </div>
       ),
     },
@@ -356,9 +365,9 @@ export default function AdminDepartmentsPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!form.name.trim() || saving) return;
-    const contactEmail = (form.contactEmail || "").trim().toLowerCase();
-    if (!EMAIL_RE.test(contactEmail)) {
-      toast.error("Enter a valid contact email for the department, e.g. registry@woreda.gov.et.", { duration: 5000 });
+    const contactPhone = normalizeEthiopianPhone(form.contactPhone || "");
+    if (!ETH_MOBILE_RE.test(contactPhone)) {
+      toast.error("Enter a valid Ethiopian phone number starting with +2519 (e.g. +251911223344).", { duration: 5000 });
       return;
     }
 
@@ -401,7 +410,7 @@ export default function AdminDepartmentsPage() {
       code: deptCode,
       description: form.description || existingDept?.description || "",
       buildingRoom: form.buildingRoom?.trim() || existingDept?.buildingRoom || "",
-      contactEmail,
+      contactPhone,
       serviceIds: selectedServiceIds,
     };
 
@@ -660,7 +669,7 @@ export default function AdminDepartmentsPage() {
                             name: "",
                             code: "",
                             buildingRoom: "",
-                            contactEmail: "",
+                            contactPhone: "",
                             serviceId: "",
                             serviceIds: [],
                           }));
@@ -676,7 +685,7 @@ export default function AdminDepartmentsPage() {
                               code: matched?.code || generateUniqueDeptCode(val, editingDept?.id),
                               description: matched?.description || prev.description || "",
                               buildingRoom: matched?.buildingRoom || prev.buildingRoom || "Building A, Room 101",
-                              contactEmail: matched?.contactEmail || prev.contactEmail || "",
+                              contactPhone: matched?.contactPhone || prev.contactPhone || "",
                               serviceId: "",
                               serviceIds: matchedServices,
                             };
@@ -716,7 +725,7 @@ export default function AdminDepartmentsPage() {
                               code: matched ? matched.code : editingDept ? prev.code : generateUniqueDeptCode(newName, editingDept?.id),
                               ...(matched && {
                                 buildingRoom: matched.buildingRoom || prev.buildingRoom,
-                                contactEmail: matched.contactEmail || prev.contactEmail,
+                                contactPhone: matched.contactPhone || prev.contactPhone,
                                 serviceIds: prev.serviceIds.length ? prev.serviceIds : matchedServices,
                               }),
                             }));
@@ -761,25 +770,43 @@ export default function AdminDepartmentsPage() {
                 </div>
 
                 <div className="modal-field">
-                  <label htmlFor="dept-email" className="modal-label">
-                    Contact Email
+                  <label htmlFor="dept-phone" className="modal-label">
+                    Phone Number
                   </label>
                   <div className="relative flex items-center">
-                    <Mail className="absolute left-3 w-4 h-4 text-slate-400 pointer-events-none" aria-hidden="true" />
+                    <span
+                      className="absolute left-3 inline-flex items-center gap-1.5 pointer-events-none select-none"
+                      aria-hidden="true"
+                    >
+                      <EthiopianFlag className="w-4 h-2.5 shrink-0 rounded-[2px] shadow-2xs" />
+                      <span className="text-xs font-bold text-slate-700 font-mono">+251</span>
+                      <span className="h-4 w-px bg-slate-300" />
+                    </span>
                     <input
-                      id="dept-email"
-                      type="email"
+                      id="dept-phone"
+                      type="tel"
+                      inputMode="numeric"
                       required
                       autoComplete="off"
-                      value={form.contactEmail}
-                      onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
-                      placeholder="registry@woreda.gov.et"
-                      className="modal-input"
-                      style={{ paddingLeft: "2.25rem" }}
+                      value={(form.contactPhone || "").replace(/^\+251/, "")}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/[^\d]/g, "");
+                        const local = digits.startsWith("251")
+                          ? digits.slice(3)
+                          : digits.startsWith("0")
+                            ? digits.slice(1)
+                            : digits;
+                        const trimmed = local.slice(0, 9);
+                        setForm({ ...form, contactPhone: trimmed ? `+251${trimmed}` : "" });
+                      }}
+                      placeholder="9XX XXX XXX"
+                      maxLength={9}
+                      className="modal-input font-mono"
+                      style={{ paddingLeft: "5.4rem" }}
                     />
                   </div>
                   <span className="text-[11px] text-slate-400 mt-0.5">
-                    Where citizens can write to this department
+                    Must start with +2519 followed by 8 digits (e.g. +251911223344)
                   </span>
                 </div>
 

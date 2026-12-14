@@ -2,9 +2,9 @@ import Navbar from "@/layout/Navbar";
 import Footer from "@/layout/Footer";
 import { useStore } from "@/context";
 import { useWorkingHours, hoursForDepartment } from "@/hooks";
+import { EthiopianFlag } from "@/components/ui";
 import Link from "@/components/ui/Link";
 import {
-  Mail,
   MapPin,
   Clock,
   Calendar,
@@ -69,11 +69,11 @@ export default function DepartmentsPage() {
                         <MapPin className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                         <span>{dept.buildingRoom}</span>
                       </div>
-                      {dept.contactEmail && (
+                      {dept.contactPhone && (
                         <div className="flex items-center gap-2 min-w-0">
-                          <Mail className="w-4 h-4 text-blue-600 shrink-0" />
-                          <a href={`mailto:${dept.contactEmail}`} className="truncate hover:text-blue-700 hover:underline">
-                            {dept.contactEmail}
+                          <EthiopianFlag className="w-4 h-2.5 shrink-0 rounded-[2px] shadow-2xs" />
+                          <a href={`tel:${dept.contactPhone}`} className="truncate font-mono hover:text-blue-700 hover:underline">
+                            {dept.contactPhone}
                           </a>
                         </div>
                       )}

@@ -103,17 +103,16 @@ export function createMailService({ smtp, logger, isProduction = false, queue = 
 
     /** The department approved or rejected a booking: tells the citizen, with the details and next step. */
     sendAppointmentDecision({
-      to, fullName, approved, referenceNumber, serviceName, departmentName, location, date, timeSlot,
-      queuePosition = null, officerNotes, rejectionReason, trackLink,
+      to, fullName, approved, serviceName, departmentName, location, date, timeSlot,
+      queuePosition = null, officerNotes, rejectionReason,
     }) {
       const greeting = fullName ? `Hello ${fullName},` : "Hello,";
       const rows = [
-        ["Reference", referenceNumber],
+        ["Appointment Date", date],
+        ["Appointment Time", timeSlot],
         ["Service", serviceName],
         ["Department", departmentName],
         ["Location", location],
-        ["Date", date],
-        ["Time", timeSlot],
         ["Queue position", approved && queuePosition ? `#${queuePosition}` : ""],
       ].filter(([, v]) => v);
       const note = approved ? officerNotes : rejectionReason;
@@ -123,14 +122,14 @@ export function createMailService({ smtp, logger, isProduction = false, queue = 
         ? `Good news: the department has approved your appointment.${queuePosition ? ` Your queue position is #${queuePosition}.` : ""}`
         : "We are sorry: the department could not approve your appointment.";
       const next = approved
-        ? "Please arrive 10 minutes early and bring your ID and the required documents. Show your reference number or appointment slip at the reception."
+        ? "Please arrive 10 minutes early and bring your ID and the required documents. Show your appointment slip at the reception."
         : "You can book a new appointment at another time on WoredaCare. If anything is unclear, contact the department.";
       const accent = approved ? "#1f7a50" : "#b42318";
       return deliver({ kind: "appointment-decision" }, {
         to,
         subject: approved
-          ? `Appointment approved: ${serviceName} on ${date}${queuePosition ? `, queue position #${queuePosition}` : ""} (${referenceNumber})`
-          : `Appointment not approved: ${serviceName} (${referenceNumber})`,
+          ? `Appointment approved: ${serviceName} on ${date}${queuePosition ? `, queue position #${queuePosition}` : ""}`
+          : `Appointment not approved: ${serviceName}`,
         text: [
           greeting,
           "",
@@ -140,8 +139,6 @@ export function createMailService({ smtp, logger, isProduction = false, queue = 
           ...(note ? ["", `${noteLabel}: ${note}`] : []),
           "",
           next,
-          "",
-          `Track your appointment: ${trackLink}`,
         ].join("\n"),
         html: `<div style="font-family:Arial,sans-serif;color:#16201b;max-width:560px">
   <h2 style="margin:0 0 12px;color:${accent};font-size:20px">${html(headline)}</h2>
@@ -152,9 +149,6 @@ export function createMailService({ smtp, logger, isProduction = false, queue = 
   </table>
   ${note ? `<p style="background:#f4f6f5;border-left:4px solid ${accent};padding:10px 14px;margin:16px 0"><strong>${html(noteLabel)}:</strong> ${html(note)}</p>` : ""}
   <p>${html(next)}</p>
-  <p style="margin:24px 0">
-    <a href="${html(trackLink)}" style="background:${accent};color:#ffffff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:700">Track my appointment</a>
-  </p>
   <p style="font-size:12px;color:#4a554f">This is an automatic message from WoredaCare. Please do not reply to it.</p>
 </div>`,
       });

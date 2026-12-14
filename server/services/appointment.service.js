@@ -24,6 +24,24 @@ const SLIP_INSTRUCTIONS = Object.freeze([
   "Present this slip at the reception desk for check-in.",
 ]);
 
+function displayQueueDate(iso) {
+  if (!iso) return "";
+  const [y, m, d] = String(iso).split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  return Number.isNaN(dt.getTime())
+    ? iso
+    : dt.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+}
+
+function displayQueueTime(label) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(label || "");
+  if (!m) return label || "";
+  let h = Number(m[1]);
+  if (/PM$/i.test(label) && h < 12) h += 12;
+  if (/AM$/i.test(label) && h === 12) h = 0;
+  return `${h % 12 || 12}:${m[2]} ${h >= 12 ? "PM" : "AM"}`;
+}
+
 /**
  * Inside a transaction: the schedule must be open on date/timeSlot, and the day and the time slot
  * must have a free place. The advisory lock serializes bookings of the same service and day, so a
@@ -132,16 +150,14 @@ export function createAppointmentService({
         to,
         fullName: a.citizenName,
         approved: a.status === "APPROVED",
-        referenceNumber: a.referenceNumber,
         serviceName: a.serviceName,
         departmentName: a.departmentName,
         location: department?.buildingRoom || "",
-        date: longDate(a.date),
-        timeSlot: a.timeSlot,
+        date: displayQueueDate(a.date),
+        timeSlot: displayQueueTime(a.timeSlot),
         queuePosition: a.queuePosition,
         officerNotes: a.officerNotes,
         rejectionReason: a.rejectionReason,
-        trackLink: `${appBase}/track?ref=${encodeURIComponent(a.referenceNumber)}`,
       });
     })().catch((err) => {
       logger?.error({ err: err.message, appointmentId: a.id }, "appointment decision email failed");
